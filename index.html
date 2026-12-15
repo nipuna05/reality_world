@@ -48,6 +48,9 @@
   .shop{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;max-width:720px;width:100%;margin:10px 0}
   input{background:#0d0d20;color:#e8e8ff;border:1px solid #5a5aa8;border-radius:6px;padding:8px;font-size:16px;width:150px;text-align:center}
   input.bad{border-color:#f44}
+  .card:disabled{opacity:.65;cursor:not-allowed;color:#9a9ac0}
+  .card:disabled:hover{transform:none;border-color:#5a5aa8;background:#1b1b33}
+  .card.afford{border-color:#4f8;box-shadow:0 0 10px rgba(80,255,140,.3)}
   button.sel{border-color:#4ff;background:#1c3b4a;box-shadow:0 0 8px rgba(80,255,255,.35)}
   .lbrow{display:flex;gap:8px;justify-content:space-between;padding:6px 10px;border-bottom:1px solid #22224a;text-align:left;font-size:14px}
   .lbrow.me{background:#2a2a1a;color:#fc4;font-weight:bold}
@@ -66,6 +69,7 @@
   <p class="sub">Reality is glitching. Survive the waves, loot the shards, pick your cards - then reach the extraction portal before the world collapses.</p>
   <div>Banked shards: <b id="bank">0</b> &nbsp;|&nbsp; Best extraction: <b id="best">0</b></div>
   <div id="dailyBox" class="dbox"></div>
+  <div class="sub" style="margin:6px 0 0"><b>PERMANENT UPGRADES</b> - spend your banked shards (not used in the daily challenge)</div>
   <div class="shop" id="shop"></div>
   <div id="diffRow"></div>
   <div id="diffDesc" class="sub" style="margin:2px 0 10px;font-size:13px"></div>
@@ -260,8 +264,9 @@ function renderMenu(){
     const l = mlv(m.id), maxed = l >= m.max, c = m.cost(l);
     const b = document.createElement('button');
     b.className = 'card'; b.style.width = 'auto';
-    b.innerHTML = `<b>${m.name} <small>Lv ${l}/${m.max}</small></b><small>${m.desc}</small><br><small>${maxed ? 'MAXED' : 'Cost: ' + c}</small>`;
+    b.innerHTML = `<b>${m.name} <small>Lv ${l}/${m.max}</small></b><small>${m.desc}</small><br><small>${maxed ? 'MAXED' : save.shards >= c ? '<b style="color:#4f8">Cost ' + c + ' - tap to buy</b>' : 'Cost ' + c + ' - need ' + (c - save.shards) + ' more shards'}</small>`;
     b.disabled = maxed || save.shards < c;
+    if (!b.disabled) b.classList.add('afford');
     b.onclick = () => { save.shards -= c; save.meta[m.id] = l + 1; persist(); renderMenu(); };
     shop.appendChild(b);
   });
@@ -862,7 +867,7 @@ $('fs').onclick = () => { const d = document.documentElement; try { (d.requestFu
 document.addEventListener('visibilitychange', () => { if (document.hidden) doPause(); });
 addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; if (e.key === 'Escape' || e.key.toLowerCase() === 'p'){ G && G.manual ? doResume() : doPause(); } });
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof location !== 'undefined' && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
-$('again').onclick = () => { $('end').classList.remove('show'); hb.style.display = 'none'; G = null; renderMenu(); $('menu').classList.add('show'); };
+$('again').onclick = () => { $('end').classList.remove('show'); hb.style.display = 'none'; G = null; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); renderMenu(); $('menu').classList.add('show'); };
 $('play').onclick = () => { $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(false); musicStart(); last = performance.now(); };
 
 const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
