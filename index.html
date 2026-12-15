@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
+<script src="config.js"></script>
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Reality World</title>
@@ -42,6 +43,11 @@
   .card.rare{border-color:#fc4}
   .card.glitch{border-color:#f4f}
   .shop{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;max-width:720px;width:100%;margin:10px 0}
+  input{background:#0d0d20;color:#e8e8ff;border:1px solid #5a5aa8;border-radius:6px;padding:8px;font-size:16px;width:150px;text-align:center}
+  input.bad{border-color:#f44}
+  .lbrow{display:flex;gap:8px;justify-content:space-between;padding:6px 10px;border-bottom:1px solid #22224a;text-align:left;font-size:14px}
+  .lbrow.me{background:#2a2a1a;color:#fc4;font-weight:bold}
+  .lbrow span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .keys{opacity:.55;font-size:13px;margin-top:14px}
 </style>
 </head>
@@ -66,6 +72,13 @@
   <button id="quit">Quit run (keep 50% loot)</button>
 </div>
 
+<div id="lb" class="ov">
+  <h2>Daily Leaderboard</h2>
+  <div><button id="lbToday">Today</button><button id="lbYest">Yesterday</button></div>
+  <div id="lbList" style="width:min(94vw,520px);margin:8px 0"></div>
+  <button id="lbClose">Close</button>
+</div>
+
 <div id="levelup" class="ov">
   <h2>Choose a card</h2>
   <div class="cards" id="cards"></div>
@@ -74,6 +87,7 @@
 <div id="end" class="ov">
   <h2 id="endTitle"></h2>
   <p class="sub" id="endText"></p>
+  <div id="lbStatus" class="sub" style="margin:0 0 8px"></div>
   <button id="share" style="display:none">Copy result</button>
   <button id="again">Back to menu</button>
 </div>
@@ -116,14 +130,68 @@ const META = [
 ];
 const mlv = id => save.meta[id] || 0;
 
+// ---------- Online leaderboard (Supabase REST; disabled until config.js is filled in) ----------
+const LBC = window.RW_CONFIG || {};
+const LB_ON = !!(LBC.supabaseUrl && LBC.supabaseKey);
+if (!save.pid){ save.pid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'p' + Date.now() + Math.random().toString(16).slice(2); }
+if (!save.name) save.name = 'Glitch-' + (1000 + Math.floor(Math.random() * 9000));
+persist();
+const BAD_WORDS = /(fuck|shit|cunt|nigg|rape|nazi|hitler)/i;
+const NAME_RE = /^[A-Za-z0-9 _.-]{3,16}$/;
+const validName = n => NAME_RE.test(n) && !BAD_WORDS.test(n);
+
+async function lbFetch(path, opts){
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+  const headers = { apikey: LBC.supabaseKey, 'Content-Type': 'application/json' };
+  if (LBC.supabaseKey.startsWith('eyJ')) headers.Authorization = 'Bearer ' + LBC.supabaseKey;   // legacy JWT anon key only
+  try {
+    const r = await fetch(LBC.supabaseUrl.replace(/\/$/, '') + '/rest/v1/' + path, Object.assign({ headers, signal: ctl.signal }, opts));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const txt = await r.text(); return txt ? JSON.parse(txt) : null;
+  } finally { clearTimeout(timer); }
+}
+const lbBoard = day => lbFetch('scores?day=eq.' + day + '&select=player_id,name,score,kills,secs,extracted&order=score.desc&limit=50');
+const lbSubmit = p => lbFetch('rpc/submit_score', { method: 'POST', body: JSON.stringify(p) });
+
+async function submitAndRank(payload){
+  const st = $('lbStatus'); st.textContent = 'Submitting score...';
+  try {
+    await lbSubmit(payload); save.pending = null; persist();
+    const rows = await lbBoard(payload.p_day), i = rows.findIndex(r => r.player_id === save.pid);
+    st.textContent = i >= 0 ? 'Online rank today: #' + (i + 1) + ' of top ' + rows.length : 'Score submitted (outside top 50 or not a personal best)';
+  } catch (e) {
+    save.pending = payload; persist();
+    st.textContent = 'Could not reach the leaderboard - will retry next time you open the menu.';
+  }
+}
+
+async function showBoard(day){
+  const box = $('lbList'); box.textContent = 'Loading...';
+  try {
+    const rows = await lbBoard(day);
+    box.textContent = rows.length ? '' : 'No scores yet - be the first!';
+    rows.forEach((r, i) => {
+      const row = document.createElement('div'); row.className = 'lbrow' + (r.player_id === save.pid ? ' me' : '');
+      [ '#' + (i + 1), r.name, String(r.score) + (r.extracted ? ' \u2713' : '') ].forEach(t => { const sp = document.createElement('span'); sp.textContent = t; row.appendChild(sp); });   // textContent: names are untrusted
+      box.appendChild(row);
+    });
+  } catch (e) { box.textContent = 'Could not load the leaderboard. Check your connection and try again.'; }
+}
+
 function renderMenu(){
+  if (LB_ON && save.pending && save.pending.p_day === dayKey()) lbSubmit(save.pending).then(() => { save.pending = null; persist(); }).catch(() => {});
+  else if (save.pending) { save.pending = null; persist(); }
   const dc = dailyCfg(dayKey()), d = save.daily || {}, today = d.date === dc.key;
   $('dailyBox').innerHTML = `<b style="font-size:18px">DAILY CHALLENGE &middot; ${dc.key}</b><br>` +
     dc.mods.map(m => `<small><b>${m.name}</b> - ${m.desc}</small>`).join('<br>') +
     `<br><small>Start weapon: <b>${CARDS.find(c => c.id === dc.start).name}</b> &middot; no permanent upgrades &middot; resets 00:00 UTC</small><br>` +
     `<small>Best today: <b>${today ? d.best : '-'}</b> &middot; Streak: <b>${d.streak || 0}</b> day(s)${today && d.won ? ' &middot; &#10003; extracted today' : ''}</small><br>` +
-    `<button id="daily" style="font-size:18px;padding:10px 28px;border-color:#fc4">PLAY DAILY</button>`;
-  $('daily').onclick = () => { $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(true); last = performance.now(); };
+    `<small>Nickname: <input id="nick" maxlength="16" value="${save.name}"></small><br>` +
+    `<button id="daily" style="font-size:18px;padding:10px 28px;border-color:#fc4">PLAY DAILY</button>` +
+    (LB_ON ? `<button id="lbOpen">Leaderboard</button>` : `<br><small style="opacity:.6">Online leaderboard not configured yet</small>`);
+  $('nick').onchange = () => { const v = $('nick').value.trim().replace(/ +/g, ' '); if (validName(v)){ save.name = v; persist(); $('nick').classList.remove('bad'); } else { $('nick').classList.add('bad'); } };
+  if (LB_ON) $('lbOpen').onclick = () => { $('lb').classList.add('show'); showBoard(dayKey()); };
+  $('daily').onclick = () => { $('nick').onchange(); $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(true); last = performance.now(); };
   $('bank').textContent = save.shards;
   $('best').textContent = save.best;
   const shop = $('shop'); shop.innerHTML = '';
@@ -188,7 +256,7 @@ const completesSyn = c => SYN.find(s => !G.syn[s.id] && s.needs.includes(c.id) &
 
 // ---------- Sound (WebAudio, no assets) ----------
 let AC = null, muted = false;
-addEventListener('keydown', e => { if (e.key.toLowerCase() === 'm') muted = !muted; });
+addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; if (e.key.toLowerCase() === 'm') muted = !muted; });
 function sfx(kind){
   if (muted) return;
   try {
@@ -232,7 +300,7 @@ const dscore = (banked, kills, t, extracted) => banked * 10 + kills * 2 + Math.f
 // ---------- Game state ----------
 let G = null;
 const keys = {};
-addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; keys[e.key.toLowerCase()] = true; });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 const touch = { id: null, on: false, sx: 0, sy: 0, x: 0, y: 0 };
 cv.addEventListener('pointerdown', e => {
@@ -609,6 +677,11 @@ function endRun(extracted){
       `<br><small>${G.daily.mods.map(m => m.name).join(' + ')}</small>`;
     G.share = `Reality World Daily ${k}\n${extracted ? 'EXTRACTED' : 'Collapsed'} | score ${sc}\n${G.daily.mods.map(m => m.name).join(' + ')}\nLv ${G.p.lvl} | ${G.kills} kills | ${fmt(G.t)}\nhttps://nipuna05.github.io/reality_world/`;
   }
+  $('lbStatus').textContent = '';
+  if (G.daily && LB_ON && validName(save.name)){
+    const sc2 = dscore(banked, G.kills, G.t, extracted);
+    submitAndRank({ p_day: G.daily.key, p_player: save.pid, p_name: save.name, p_score: sc2, p_kills: G.kills, p_secs: Math.floor(G.t), p_extracted: extracted, p_mods: G.daily.mods.map(m => m.name).join('+') });
+  }
   $('share').style.display = G.daily ? '' : 'none'; $('share').textContent = 'Copy result';
   save.shards += banked + bonus;
   if (extracted) save.best = Math.max(save.best, banked);
@@ -620,6 +693,7 @@ function endRun(extracted){
   hb.style.display = 'none'; $('end').classList.add('show');
 }
 const hb = $('hb');
+$('lbToday').onclick = () => showBoard(dayKey()); $('lbYest').onclick = () => showBoard(dayKey(-1)); $('lbClose').onclick = () => $('lb').classList.remove('show');
 $('share').onclick = () => { const txt = G ? G.share : lastShare; const done = () => { $('share').textContent = 'Copied!'; }; try { navigator.clipboard.writeText(txt).then(done, () => { if (navigator.share) navigator.share({ text: txt }); }); } catch (_) { if (navigator.share) navigator.share({ text: txt }); } };
 let lastShare = '';
 function doPause(){ if (!G || G.over || G.paused) return; G.paused = true; G.manual = true; touch.on = false; touch.id = null; $('pause').classList.add('show'); }
@@ -629,7 +703,7 @@ $('quit').onclick = () => { if (G){ G.manual = false; $('pause').classList.remov
 $('muteBtn').onclick = () => { muted = !muted; $('muteBtn').innerHTML = muted ? '&#128263;' : '&#128266;'; };
 $('fs').onclick = () => { const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen).call(d); screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (_) {} };
 document.addEventListener('visibilitychange', () => { if (document.hidden) doPause(); });
-addEventListener('keydown', e => { if (e.key === 'Escape' || e.key.toLowerCase() === 'p'){ G && G.manual ? doResume() : doPause(); } });
+addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; if (e.key === 'Escape' || e.key.toLowerCase() === 'p'){ G && G.manual ? doResume() : doPause(); } });
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof location !== 'undefined' && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
 $('again').onclick = () => { $('end').classList.remove('show'); hb.style.display = 'none'; G = null; renderMenu(); $('menu').classList.add('show'); };
 $('play').onclick = () => { $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(false); last = performance.now(); };

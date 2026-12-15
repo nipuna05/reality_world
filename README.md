@@ -42,9 +42,20 @@ Gap: I found no reliable 2026 data on hybrid-casual or mobile, so those were not
 - Score = banked shards x10 + kills x2 + time x3 + 1000 for extracting. Best score per day and a streak are saved locally; the first extraction each day gives +100 bonus shards.
 - "Copy result" button for sharing. There is no global leaderboard yet (it would need a backend).
 
+## v6: Online leaderboard (Supabase free tier)
+Works out of the box offline. To switch the online board on:
+1. Create a free project at supabase.com.
+2. SQL Editor -> New query -> paste [supabase.sql](supabase.sql) -> Run.
+3. Project Settings -> API: copy the **Project URL** and the **anon / publishable** key into [config.js](config.js). Never use the `service_role` / secret key; this file is public.
+4. Commit and push. The menu now shows a Leaderboard button, and finished daily runs submit automatically.
+
+How it is protected: the public key can only read the `scores` table. Writes go through one `submit_score()` function that checks the date, the nickname format and profanity, and whether the score is plausible for the time and kills, and it keeps each player's best run per day. This blocks casual forging but is not bulletproof anti-cheat: a determined cheater can still fake a believable score, because the game runs in the browser.
+
+Players choose a nickname (3-16 letters, digits, space, `_ . -`); no accounts or emails are collected. A random player id is stored in the browser to identify your row.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
-- Online leaderboard for the daily, music, more bosses
+- Music, more bosses, low-graphics mode
 
 ## Sources
 - [From Tarkov to Arc Raiders: extraction shooters](https://www.thestar.com.my/tech/tech-news/2026/04/06/from-tarkov-to-arc-raiders-the-evolving-landscape-of-extraction-shooters)
