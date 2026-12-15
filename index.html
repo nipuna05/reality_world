@@ -18,6 +18,9 @@
   html{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
   .ov{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,5,12,.88);text-align:center;padding:16px;box-sizing:border-box;overflow:auto}
   .ov{justify-content:flex-start;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+  .ov>*{flex-shrink:0}   /* never squash children: the overlay scrolls instead */
+  .dbox{width:min(92vw,520px);box-sizing:border-box;margin:10px 0;padding:12px 14px;text-align:center;line-height:1.6;background:#15152b;border:2px solid #f4f;border-radius:12px}
+  .dbox b{display:inline}
   .ov>:first-child{margin-top:auto}.ov>:last-child{margin-bottom:auto}
   .ov.show{display:flex}
   .hb{position:fixed;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));display:none;gap:6px;z-index:2}
@@ -49,6 +52,8 @@
   .lbrow.me{background:#2a2a1a;color:#fc4;font-weight:bold}
   .lbrow span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .keys{opacity:.55;font-size:13px;margin-top:14px}
+  .ov{overflow-x:hidden}
+  @media (max-width:600px){ .shop{grid-template-columns:1fr} .shop .card{width:100%;box-sizing:border-box} }
 </style>
 </head>
 <body>
@@ -59,7 +64,7 @@
   <h1>REALITY WORLD</h1>
   <p class="sub">Reality is glitching. Survive the waves, loot the shards, pick your cards - then reach the extraction portal before the world collapses.</p>
   <div>Banked shards: <b id="bank">0</b> &nbsp;|&nbsp; Best extraction: <b id="best">0</b></div>
-  <div id="dailyBox" class="card glitch" style="width:min(92vw,520px);box-sizing:border-box;margin:10px 0;text-align:center"></div>
+  <div id="dailyBox" class="dbox"></div>
   <div class="shop" id="shop"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
   <div><button id="optMusic">Music: On</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
@@ -155,7 +160,7 @@ function mNoise(t, dur, vol, hp){
 }
 const MROOT = [55, 43.65, 65.41, 49], MCH = [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]];   // Am - F - C - G
 const MUS = { timer: null, next: 0, step: 0 };
-function musicIntensity(){ return G ? Math.min(1, G.t / 200 + (G.boss ? .3 : 0) + (G.shift ? .1 : 0)) : 0; }
+function musicIntensity(){ return G ? Math.min(1, G.t / 200 + (G.boss || G.groups.m ? .3 : 0) + (G.shift ? .1 : 0)) : 0; }
 function playStep(step, t, inten, spb){
   const ci = (step >> 2) & 3, s = step % 4, root = MROOT[ci], semi = x => Math.pow(2, x / 12);
   mNote(root * (s % 2 ? 2 : 1), t, spb * .9, 'sawtooth', .16, 500);
@@ -387,8 +392,9 @@ function newGame(daily){
     p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
     spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
     enemySpd: 1, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
-    portal: null, daily: cfg, spawnMul: 1, hpMul: 1, extractAt: EXTRACT_AT, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null,
+    portal: null, daily: cfg, spawnMul: 1, hpMul: 1, extractAt: EXTRACT_AT, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], groups: {}, miniIdx: 0,
   };
+  { const bp = ['bossFork', 'bossSent', 'bossCharge']; G.miniTypes = [bp.splice(Math.floor(R() * 3), 1)[0], bp.splice(Math.floor(R() * 2), 1)[0]]; }
   if (cfg){
     cfg.mods.forEach(m => m.apply(p, G));
     const sc = CARDS.find(c => c.id === cfg.start); sc.apply(p); G.taken[sc.id] = 1;
@@ -401,7 +407,10 @@ const TYPES = {
   glitch: { r: 11, hp: 14, spd: 70,  dmg: 8,  xp: 1, col: '#f4f', shape: 'sq' },
   runner: { r: 9,  hp: 8,  spd: 125, dmg: 6,  xp: 1, col: '#ff4', shape: 'tri' },
   tank:   { r: 18, hp: 60, spd: 45,  dmg: 16, xp: 4, col: '#f84', shape: 'sq' },
-  boss:   { r: 48, hp: 2500,spd: 50, dmg: 30, xp: 100,col: '#f0f', shape: 'hex' },
+  boss:       { r: 48, hp: 2500, spd: 50, dmg: 30, xp: 100, col: '#f0f', shape: 'hex', name: 'PORTAL GUARDIAN' },
+  bossFork:   { r: 40, hp: 1800, spd: 60, dmg: 24, xp: 60,  col: '#fa4', shape: 'hex', ai: 'fork',     name: 'FORK BOMB' },       // splits when killed
+  bossSent:   { r: 32, hp: 2000, spd: 95, dmg: 18, xp: 60,  col: '#4ff', shape: 'dia', ai: 'sentinel', name: 'NULL SENTINEL' },   // keeps distance, fires bullet patterns
+  bossCharge: { r: 40, hp: 2300, spd: 75, dmg: 30, xp: 60,  col: '#f33', shape: 'tri', ai: 'charger',  name: 'SEGFAULT' },        // telegraphs, then dashes
   elite:  { r: 26, hp: 400,spd: 60,  dmg: 22, xp: 25,col: '#f33', shape: 'hex' },
 };
 
@@ -415,6 +424,44 @@ function spawnEnemy(type, angle){
     spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200), flash: 0, wob: rnd(0, 6.28), flank: type === 'runner' || R() < .3,
   };
   G.enemies.push(en); return en;
+}
+
+function spawnBoss(type, grp, mult){
+  const t = TYPES[type], e = spawnEnemy(type);
+  e.hp = e.maxHp = t.hp * (1 + G.t / 120) * mult * G.hpMul;     // bosses scale gentler than regular enemies
+  e.isBoss = true; e.grp = grp; e.ai = t.ai || null; e.gen = 0; e.state = 'chase'; e.st = 2.5; e.cd = 1.5; e.flank = false;
+  G.groups[grp] = { total: e.hp * (t.ai === 'fork' ? 2.44 : 1), name: t.name, x: e.x, y: e.y };
+  return e;
+}
+function ebullet(e, ang, spd){ G.eb.push({ x: e.x, y: e.y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, t: 6, dmg: Math.max(8, e.dmg * .5) }); }
+function bossAI(e, a, dt){
+  const p = G.p, d = Math.hypot(p.x - e.x, p.y - e.y), sp = e.spd * G.enemySpd;
+  if (e.ai === 'fork'){
+    e.x += Math.cos(a) * sp * dt; e.y += Math.sin(a) * sp * dt;
+  } else if (e.ai === 'sentinel'){
+    const dir = d > 320 ? 1 : d < 230 ? -1 : 0, side = dir === 0 ? 1 : .4;   // hold range and circle the player
+    e.x += (Math.cos(a) * dir + Math.cos(a + 1.57) * side) * sp * dt; e.y += (Math.sin(a) * dir + Math.sin(a + 1.57) * side) * sp * dt;
+    e.cd -= dt;
+    if (e.cd <= 0){
+      e.cd = 2.4; e.burst = (e.burst || 0) + 1;
+      const n = 12 + Math.min(8, Math.floor(G.t / 40));
+      for (let i = 0; i < n; i++) ebullet(e, e.burst * .3 + i * 6.283 / n, 170);   // rotating ring
+      for (const k of [-.18, 0, .18]) ebullet(e, a + k, 260);                       // aimed triple
+      sfx('hit');
+    }
+  } else if (e.ai === 'charger'){
+    e.st -= dt;
+    if (e.state === 'chase'){
+      e.x += Math.cos(a) * sp * dt; e.y += Math.sin(a) * sp * dt;
+      if (e.st <= 0){ e.state = 'wind'; e.st = .9; e.dashA = a; sfx('shift'); }
+    } else if (e.state === 'wind'){
+      if (e.st > .4) e.dashA = a;                                   // aims, then locks 0.4s before the dash
+      if (e.st <= 0){ e.state = 'dash'; e.st = .6; }
+    } else {
+      e.x += Math.cos(e.dashA) * 720 * dt; e.y += Math.sin(e.dashA) * 720 * dt;
+      if (e.st <= 0){ e.state = 'chase'; e.st = 2.6; G.shake = Math.max(G.shake, 5); }
+    }
+  }
 }
 
 function spawnLogic(dt){
@@ -438,6 +485,10 @@ function spawnLogic(dt){
     for (let i = 0; i < 24; i++) spawnEnemy('glitch', i * 6.283 / 24);
     say('SURROUNDED! Break the ring!', '#f84');
   }
+  if (!G.portal && !G.groups.m && G.miniIdx < 2 && G.t >= [75, 150][G.miniIdx]){
+    const ty = G.miniTypes[G.miniIdx++]; spawnBoss(ty, 'm', .55);
+    say('WARNING: ' + TYPES[ty].name + ' approaches!', '#f84'); sfx('boss');
+  }
   G.eliteT -= dt;
   if (G.eliteT <= 0){ G.eliteT = 60; spawnEnemy('elite'); say('An ELITE glitch approaches!', '#f33'); }
 }
@@ -457,16 +508,23 @@ function killEnemy(e){
   e.dead = true; G.kills++;
   const t = TYPES[e.type];
   burst(e.x, e.y, t.col, 8);
-  G.gems.push({ x: e.x, y: e.y, v: t.xp });
+  G.gems.push({ x: e.x, y: e.y, v: e.grp && !e.isBoss ? 15 : t.xp });
   const mult = G.shift && G.shift.id === 'blackout' ? 2 : 1;
-  const chance = (e.type === 'elite' || e.type === 'boss' ? 1 : .22) * G.p.luck;
+  const chance = (e.type === 'elite' || e.isBoss ? 1 : .22) * G.p.luck;
   if (R() < chance){
     const cm = Math.min(G.p.comboCap, 1 + G.combo / 60);
-    const v = Math.ceil((e.type === 'boss' ? 60 : e.type === 'elite' ? 15 : e.type === 'tank' ? 3 : 1) * mult * cm);
+    const v = Math.ceil((e.isBoss ? 60 : e.type === 'elite' ? 15 : e.type === 'tank' ? 3 : 1) * mult * cm);
     G.loot.push({ x: e.x + rnd(-6, 6), y: e.y + rnd(-6, 6), v });
   }
-  if (e.type === 'elite' || e.type === 'boss' || R() < .012 * G.p.luck) G.chests.push({ x: e.x, y: e.y });
-  if (e.type === 'boss'){ G.boss = null; say('GUARDIAN DOWN - the portal is clear!', '#4f8'); G.shake = 14; }
+  if (e.type === 'elite' || R() < .012 * G.p.luck) G.chests.push({ x: e.x, y: e.y });
+  if (e.grp && G.groups[e.grp]){ G.groups[e.grp].x = e.x; G.groups[e.grp].y = e.y; }
+  if (e.ai === 'fork' && e.gen < 2){                       // Fork Bomb splits into two smaller, faster copies
+    for (const k of [-1, 1]){
+      const c = spawnEnemy(e.type); c.x = e.x + k * 30; c.y = e.y; c.r = e.r * .7; c.hp = c.maxHp = e.maxHp * .4;
+      c.grp = e.grp; c.ai = 'fork'; c.gen = e.gen + 1; c.spd = e.spd * 1.25; c.flank = false; c.state = 'chase'; c.st = 0; c.cd = 0;
+    }
+    G.shake = Math.max(G.shake, 6); burst(e.x, e.y, '#fa4', 14);
+  }
   G.combo++; G.comboT = 2; sfx('kill');
 }
 
@@ -617,15 +675,25 @@ function update(dt){
   for (const e of G.enemies){
     if (e.dead) continue;
     const a = Math.atan2(p.y - e.y, p.x - e.x);
-    const off = e.flank && e.type !== 'boss' ? Math.sin(G.t * 1.5 + e.wob) * .9 : 0, aa = a + off;
-    e.x += Math.cos(aa) * e.spd * G.enemySpd * dt; e.y += Math.sin(aa) * e.spd * G.enemySpd * dt;
+    if (e.ai) bossAI(e, a, dt);
+    else {
+      const off = e.flank ? Math.sin(G.t * 1.5 + e.wob) * .9 : 0, aa = a + off;
+      e.x += Math.cos(aa) * e.spd * G.enemySpd * dt; e.y += Math.sin(aa) * e.spd * G.enemySpd * dt;
+    }
     if (e.flash > 0) e.flash -= dt;
     if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r && p.inv <= 0){
-      p.hp -= e.dmg * p.taken; p.inv = .5; G.shake = 6; sfx('hurt');
+      p.hp -= e.dmg * (e.state === 'dash' ? 1.5 : 1) * p.taken; p.inv = .5; G.shake = 6; sfx('hurt');
       burst(p.x, p.y, '#f66', 6);
       if (p.hp <= 0){ endRun(false); return; }
     }
-    if (e.type !== 'boss' && dist(e, p) > Math.max(VW, VH) * 1.4) e.dead = true; // despawn stragglers
+    if (!e.grp && dist(e, p) > Math.max(VW, VH) * 1.4) e.dead = true; // despawn stragglers
+  }
+  for (const b of G.eb){
+    b.x += b.vx * dt; b.y += b.vy * dt; b.t -= dt;
+    if (p.inv <= 0 && Math.hypot(b.x - p.x, b.y - p.y) < p.r + 5){
+      b.t = 0; p.hp -= b.dmg * p.taken; p.inv = .5; G.shake = 5; sfx('hurt'); burst(p.x, p.y, '#f66', 6);
+      if (p.hp <= 0){ endRun(false); return; }
+    }
   }
   // soft separation so enemies don't stack into one pixel
   for (let i = 0; i < G.enemies.length; i += 2){
@@ -655,8 +723,9 @@ function update(dt){
   if (G.t >= G.extractAt && !G.portal){
     const a = rnd(0, 6.28);
     G.portal = { x: p.x + Math.cos(a) * 700, y: p.y + Math.sin(a) * 700, r: 60 };
-    say('EXTRACTION PORTAL OPEN - a GUARDIAN protects it!', '#4f8'); sfx('boss');
-    const b = spawnEnemy('boss'); b.x = G.portal.x + 150; b.y = G.portal.y; G.boss = b;
+    const gt = pick(['boss', 'bossFork', 'bossSent', 'bossCharge']);
+    say('EXTRACTION PORTAL OPEN - ' + TYPES[gt].name + ' guards it!', '#4f8'); sfx('boss');
+    const b = spawnBoss(gt, 'g', 1); b.x = G.portal.x + 150; b.y = G.portal.y; G.groups.g.x = b.x; G.groups.g.y = b.y; G.boss = b;
   }
   if (G.portal){
     if (dist(G.portal, p) < G.portal.r && !G.boss){
@@ -666,6 +735,15 @@ function update(dt){
 
   // cleanup & ambient fx
   G.enemies = G.enemies.filter(e => !e.dead);
+  G.eb = G.eb.filter(b => b.t > 0);
+  for (const k of ['g', 'm']){                              // a boss group is defeated when none of its members remain
+    const gr = G.groups[k];
+    if (gr && !G.enemies.some(e => e.grp === k)){
+      G.chests.push({ x: gr.x, y: gr.y }); G.shake = 14; sfx('win'); G.groups[k] = null;
+      if (k === 'g'){ G.boss = null; say('GUARDIAN DOWN - the portal is clear!', '#4f8'); }
+      else say(gr.name + ' DESTROYED - bonus chest!', '#fc4');
+    }
+  }
   G.shots = G.shots.filter(s => s.t > 0);
   G.missiles = G.missiles.filter(m => m.t > 0);
   G.mines = G.mines.filter(m => m.t > 0);
@@ -806,9 +884,13 @@ function draw(){
   ctx.shadowBlur = 0;
   for (const c of G.chests){ ctx.fillStyle = '#c82'; ctx.fillRect(c.x - 12, c.y - 9, 24, 18); ctx.strokeStyle = '#fc4'; ctx.lineWidth = 2; ctx.strokeRect(c.x - 12, c.y - 9, 24, 18); }
 
+  for (const e of G.enemies) if (e.ai === 'charger' && e.state === 'wind'){   // dash telegraph
+    ctx.strokeStyle = `rgba(255,60,60,${.25 + .35 * Math.pow(Math.sin(G.t * 30), 2)})`; ctx.lineWidth = e.r * 1.6; ctx.lineCap = 'butt';
+    ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + Math.cos(e.dashA) * 432, e.y + Math.sin(e.dashA) * 432); ctx.stroke();
+  }
   for (const e of G.enemies){
     const t = TYPES[e.type];
-    const face = Math.atan2(p.y - e.y, p.x - e.x), big = e.type === 'elite' || e.type === 'boss';
+    const face = Math.atan2(p.y - e.y, p.x - e.x), big = e.type === 'elite' || e.isBoss || !!e.grp;
     if (big){ ctx.shadowBlur = 25; ctx.shadowColor = t.col; }
     if (t.shape === 'sq'){
       const j = Math.sin(G.t * 30 + e.wob) > .92 ? vr(-3, 3) : 0;   // glitch jitter
@@ -818,7 +900,7 @@ function draw(){
       if (e.type === 'tank'){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(e.x - e.r, e.y - e.r, e.r * 2, e.r * 2); }
     } else {
       ctx.fillStyle = e.flash > 0 ? '#fff' : t.col;
-      poly(e.x, e.y, e.r, t.shape === 'tri' ? 3 : 6, t.shape === 'tri' ? face : G.t);
+      poly(e.x, e.y, e.r, t.shape === 'tri' ? 3 : t.shape === 'dia' ? 4 : 6, t.shape === 'tri' ? (e.ai === 'charger' && e.state !== 'chase' ? e.dashA : face) : G.t);
       ctx.fill();
       if (t.shape !== 'tri'){ ctx.fillStyle = 'rgba(0,0,0,.4)'; poly(e.x, e.y, e.r * .55, 6, -G.t * 1.5); ctx.fill(); }
     }
@@ -833,6 +915,9 @@ function draw(){
   }
   ctx.shadowBlur = 0;
 
+  ctx.shadowBlur = 10; ctx.shadowColor = '#f44'; ctx.fillStyle = '#f66';
+  for (const b of G.eb){ ctx.beginPath(); ctx.arc(b.x, b.y, 6, 0, 6.283); ctx.fill(); }
+  ctx.shadowBlur = 0;
   // orbit blades
   if (p.orbit > 0) for (let i = 0; i < p.orbit; i++){
     const a = p.orbAng + i * 6.283 / p.orbit; ctx.shadowBlur = 14; ctx.shadowColor = '#8ff'; ctx.fillStyle = '#8ff'; poly(p.x + Math.cos(a) * 60, p.y + Math.sin(a) * 60, 10, 3, a + 1.57); ctx.fill(); ctx.shadowBlur = 0;
@@ -898,11 +983,16 @@ function drawHud(){
   ctx.fillStyle = '#fff'; ctx.fillText(`Lv ${p.lvl}   Kills ${G.kills}`, 16, 62);
   ctx.fillStyle = '#fc4'; ctx.fillText(`Shards ${G.shards}  (at risk: die = lose half)`, 16, 80);
   if (G.combo > 1){ ctx.fillStyle = '#f4f'; ctx.font = 'bold 16px system-ui'; ctx.fillText(`COMBO ${G.combo}  x${Math.min(p.comboCap, 1 + G.combo / 60).toFixed(2)} loot`, 16, 100); ctx.fillStyle = '#522'; ctx.fillRect(16, 106, 140, 4); ctx.fillStyle = '#f4f'; ctx.fillRect(16, 106, 140 * G.comboT / 2, 4); }
-  if (G.boss){ const b = G.boss; ctx.fillStyle = '#300'; ctx.fillRect(W / 2 - 150, H - 40, 300, 12); ctx.fillStyle = '#f0f'; ctx.fillRect(W / 2 - 150, H - 40, 300 * Math.max(0, b.hp / b.maxHp), 12); ctx.fillStyle = '#fff'; ctx.font = '12px system-ui'; ctx.textAlign = 'center'; ctx.fillText('PORTAL GUARDIAN', W / 2, H - 46); }
+  { const k = G.groups.g ? 'g' : G.groups.m ? 'm' : null;
+    if (k){
+      const gr = G.groups[k]; let hp = 0; for (const e of G.enemies) if (!e.dead && e.grp === k) hp += e.hp;
+      ctx.fillStyle = '#300'; ctx.fillRect(W / 2 - 150, H - 40, 300, 12); ctx.fillStyle = k === 'g' ? '#f0f' : '#f84'; ctx.fillRect(W / 2 - 150, H - 40, 300 * Math.max(0, Math.min(1, hp / gr.total)), 12);
+      ctx.fillStyle = '#fff'; ctx.font = '12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(gr.name, W / 2, H - 46);
+    } }
   ctx.textAlign = 'left'; ctx.fillStyle = '#667'; ctx.font = '11px system-ui'; ctx.fillText('M = mute', 16, H - 12);
   // timer
   ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui'; ctx.fillStyle = '#fff';
-  ctx.fillText(G.portal ? (G.boss ? 'KILL THE GUARDIAN' : 'EXTRACT NOW') : fmt(G.t), W / 2, 32);
+  ctx.fillText(G.portal ? (G.boss ? 'KILL THE ' + (G.groups.g ? G.groups.g.name : 'GUARDIAN') : 'EXTRACT NOW') : fmt(G.t), W / 2, 32);
   if (!G.portal){ ctx.font = '12px system-ui'; ctx.fillStyle = '#9a9ad0'; ctx.fillText('portal opens at ' + fmt(G.extractAt), W / 2, 48); }
   // arrow to portal
   if (G.portal && dist(G.portal, p) > 120){

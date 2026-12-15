@@ -57,9 +57,16 @@ Players choose a nickname (3-16 letters, digits, space, `_ . -`); no accounts or
 - Procedural music (WebAudio, no files): an Am-F-C-G loop that gets faster and adds drums, hats and an arpeggio as the run intensifies, and when a boss or Reality Shift is active. Toggle in the menu; the in-game mute button silences it too.
 - Low-graphics mode (menu toggle, auto-enabled on devices with 4 GB of RAM or fewer, or 4 cores or fewer): no glow, vignette or glitch lines, half the particles, and 1x render resolution.
 
+## v8: More bosses
+- **Fork Bomb**: splits into two smaller, faster copies when killed (twice).
+- **Null Sentinel**: keeps its distance and circles you, firing a rotating bullet ring plus aimed triple shots.
+- **Segfault**: telegraphs a red lane, then dashes through it at high speed.
+- **Mini-bosses** appear at 1:15 and 2:30 (two different types per run, seeded in daily runs) and drop a bonus chest. The portal guardian is now a random one of 4 bosses, and you must defeat all of its pieces before you can extract.
+- Menu layout fixes for the daily box and narrow screens.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
-- More bosses and enemy types, balance tuning from playtests
+- More enemy types, balance tuning from playtests
 
 ## Sources
 - [From Tarkov to Arc Raiders: extraction shooters](https://www.thestar.com.my/tech/tech-news/2026/04/06/from-tarkov-to-arc-raiders-the-evolving-landscape-of-extraction-shooters)
