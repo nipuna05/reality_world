@@ -74,8 +74,8 @@
   <div id="diffRow"></div>
   <div id="diffDesc" class="sub" style="margin:2px 0 10px;font-size:13px"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
-  <div><button id="optMusic">Music: On</button><button id="howBtn">How to Play</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
-  <div class="keys" style="opacity:.35;margin-top:6px">build v11 &middot; new enemies</div>
+  <div><button id="optMusic">Music: On</button><button id="achBtn">Achievements</button><button id="howBtn">How to Play</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
+  <div class="keys" style="opacity:.35;margin-top:6px">build v12 &middot; weapons + achievements</div>
   <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
@@ -97,6 +97,12 @@
   <div id="htBody" style="max-width:480px;line-height:1.6;text-align:left;background:#15152b;border:2px solid #4ff;border-radius:12px;padding:16px 20px;margin-bottom:10px"></div>
   <div id="htDots" style="letter-spacing:6px;opacity:.7;margin-bottom:8px"></div>
   <div><button id="htBack">Back</button><button id="htNext" style="border-color:#4ff">Next</button><button id="htSkip">Skip</button></div>
+</div>
+
+<div id="achov" class="ov">
+  <h2>Achievements</h2>
+  <div id="achList" style="width:min(94vw,520px);margin:8px 0"></div>
+  <button id="achClose">Close</button>
 </div>
 
 <div id="levelup" class="ov">
@@ -142,7 +148,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // ---------- Save / meta progression ----------
 const SAVE_KEY = 'reality_world_save_v1';
-const save = Object.assign({ shards: 0, best: 0, meta: {}, daily: {} }, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
+const save = Object.assign({ shards: 0, best: 0, meta: {}, daily: {}, ach: {} }, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
 const persist = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
 
 const META = [
@@ -155,6 +161,36 @@ const META = [
 const mlv = id => save.meta[id] || 0;
 
 // ---------- Settings + procedural music ----------
+const ACH = [
+  { id: 'extract',  name: 'Made it out',        desc: 'Extract successfully once',                 reward: 50 },
+  { id: 'daily',    name: 'Daily driver',       desc: 'Extract in a daily challenge',              reward: 50 },
+  { id: 'streak3',  name: 'On a roll',          desc: 'Reach a 3-day daily streak',                reward: 75 },
+  { id: 'nightmare',name: 'Nightmare fuel',     desc: 'Extract on Nightmare difficulty',           reward: 150 },
+  { id: 'boss',     name: 'Boss slayer',        desc: 'Defeat any boss',                           reward: 40 },
+  { id: 'minis',    name: 'Double trouble',     desc: 'Defeat both mini-bosses in one run',        reward: 40 },
+  { id: 'combo50',  name: 'Combo master',       desc: 'Reach a 50-kill combo',                     reward: 30 },
+  { id: 'kills500', name: 'Exterminator',       desc: 'Kill 500 enemies in one run',               reward: 40 },
+  { id: 'syn3',     name: 'Synergist',          desc: 'Trigger 3 synergies in one run',            reward: 40 },
+  { id: 'arsenal',  name: 'Arsenal',            desc: 'Own 5 different weapons in one run',        reward: 60 },
+  { id: 'survive2', name: 'Survivor',           desc: 'Survive for 2:00',                          reward: 20 },
+  { id: 'loot200',  name: 'Loot goblin',        desc: 'Bank 200 shards in a single run',           reward: 50 },
+];
+const WEAPONS = ['chain', 'missile', 'mine', 'drone', 'orbit', 'nova', 'beam', 'hole'];
+function unlock(id){
+  if (save.ach[id]) return;
+  const a = ACH.find(x => x.id === id); if (!a) return;
+  save.ach[id] = 1; save.shards += a.reward; persist();
+  if (G){ (G.achNew = G.achNew || []).push(a); if (!G.over){ say('ACHIEVEMENT: ' + a.name + ' (+' + a.reward + ' shards)', '#fc4'); sfx('lvl'); } }
+}
+function achTick(){
+  if (G.combo >= 50) unlock('combo50');
+  if (G.kills >= 500) unlock('kills500');
+  if (G.t >= 120) unlock('survive2');
+  if (Object.keys(G.syn).length >= 3) unlock('syn3');
+  if (G.groupsDone >= 1) unlock('boss');
+  if (G.minisDone >= 2) unlock('minis');
+  if (WEAPONS.filter(w => G.taken[w]).length >= 5) unlock('arsenal');
+}
 const settings = save.settings = Object.assign({ music: true, low: ((navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)) ? true : false }, save.settings);
 LOWGFX = !!settings.low; persist(); resize();
 
@@ -251,7 +287,16 @@ async function showBoard(day){
   } catch (e) { box.textContent = 'Could not load the leaderboard. Check your connection and try again.'; }
 }
 
+function renderAch(){
+  const box = $('achList'); box.textContent = '';
+  ACH.forEach(a => {
+    const row = document.createElement('div'), done = !!save.ach[a.id]; row.className = 'lbrow' + (done ? ' me' : '');
+    [(done ? '\u2713 ' : '\u25CB ') + a.name, a.desc, '+' + a.reward].forEach(t => { const sp = document.createElement('span'); sp.textContent = t; row.appendChild(sp); });
+    box.appendChild(row);
+  });
+}
 function renderMenu(){
+  $('achBtn').textContent = 'Achievements ' + ACH.filter(a => save.ach[a.id]).length + '/' + ACH.length;
   if (LB_ON && save.pending && save.pending.p_day === dayKey()) lbSubmit(save.pending).then(() => { save.pending = null; persist(); }).catch(() => {});
   else if (save.pending) { save.pending = null; persist(); }
   const dc = dailyCfg(dayKey()), d = save.daily || {}, today = d.date === dc.key;
@@ -298,6 +343,9 @@ const CARDS = [
   { id: 'missile',name: 'Homing Missiles',desc: 'Seeking missiles with area blast (+ more)',    rar: 'rare', max: 5, apply: p => p.missile++ },
   { id: 'mine',   name: 'Proximity Mines',desc: 'Drop mines that blast nearby enemies',         rar: 'rare', max: 5, apply: p => p.mine++ },
   { id: 'drone',  name: 'Helper Drone',   desc: '+1 drone that orbits and shoots',              rar: 'rare', max: 4, apply: p => p.drone++ },
+  { id: 'beam',   name: 'Prism Beam',     desc: 'Piercing laser that cuts a line through enemies', rar: 'rare', max: 5, apply: p => p.beam++ },
+  { id: 'hole',   name: 'Black Hole',     desc: 'Drops a singularity that pulls and crushes enemies', rar: 'rare', max: 5, apply: p => p.well++ },
+  { id: 'shield', name: 'Firewall',       desc: 'A shield blocks one hit and recharges over time',  rar: 'rare', max: 4, apply: p => { p.shieldLv++; p.shield++; } },
   { id: 'glass',  name: 'Glass Cannon',   desc: '+60% damage, -30% max HP',       rar: 'glitch', max: 1, apply: p => { p.dmg *= 1.6; p.maxHp *= .7; p.hp = Math.min(p.hp, p.maxHp); } },
   { id: 'rift',   name: 'Rift Hunger',    desc: '+50% XP, but enemies +15% faster',rar:'glitch', max: 1, apply: p => { p.xpMul *= 1.5; G.enemySpd *= 1.15; } },
   { id: 'greed',  name: 'Greedy Daemon',  desc: 'Double shard drops, +25% damage taken', rar: 'glitch', max: 1, apply: p => { p.luck *= 2; p.taken *= 1.25; } },
@@ -317,6 +365,12 @@ const SYN = [
   { id: 'conduct',needs: ['chain', 'pierce'],  name: 'CONDUCTIVE',       desc: 'Lightning +40% damage',             apply: p => { p.chainDmg *= 1.4; } },
   { id: 'salv',   needs: ['mine', 'luck'],     name: 'SALVAGE',          desc: 'Mines +40% damage, +15% shards',    apply: p => { p.mineDmg *= 1.4; p.luck *= 1.15; } },
   { id: 'ai',     needs: ['drone', 'missile'], name: 'AI SWARM',         desc: '+1 drone, +1 missile per volley',   apply: p => { p.droneBonus++; p.missBonus++; } },
+  { id: 'prism',  needs: ['beam', 'pierce'],  name: 'PRISM',            desc: 'Beam twice as wide, +30% damage',   apply: p => { p.beamW *= 2; p.beamDmg *= 1.3; } },
+  { id: 'overch', needs: ['beam', 'rate'],    name: 'OVERCHARGE',       desc: 'Beam fires 40% faster',             apply: p => { p.beamRate *= 1.4; } },
+  { id: 'snova',  needs: ['hole', 'nova'],    name: 'SUPERNOVA',        desc: 'Black holes hit +50%, nova stronger', apply: p => { p.wellDmg *= 1.5; p.nova++; } },
+  { id: 'singul', needs: ['hole', 'mine'],    name: 'SINGULARITY',      desc: 'Black holes last 2s longer, mines +30% blast', apply: p => { p.wellDur += 2; p.mineRad *= 1.3; } },
+  { id: 'bulw',   needs: ['shield', 'regen'], name: 'BULWARK',          desc: '+1 shield charge, recharge 40% faster', apply: p => { p.shieldBonus++; p.shieldRate *= 1.4; } },
+  { id: 'aegis',  needs: ['shield', 'orbit'], name: 'AEGIS BLADES',     desc: '+1 blade, shield recharge 30% faster',  apply: p => { p.orbit++; p.shieldRate *= 1.3; } },
   { id: 'vac',    needs: ['mag', 'luck'],     name: 'VACUUM',           desc: '+60% pickup range',               apply: p => { p.mag *= 1.6; } },
 ];
 function checkSynergies(){
@@ -412,13 +466,14 @@ function newGame(daily){
     orbit: 0, nova: 0, regen: 0, xpMul: 1, taken: 1,
     xp: 0, lvl: 1, next: 5, cd: 0, novaCd: 4, orbAng: 0, inv: 0, comboCap: 3, failsafe: false,
     chain: 0, chainCd: 2, chainJ: 0, chainDmg: 1, missile: 0, missCd: 2, missBonus: 0, mine: 0, mineCd: 3, mineRad: 1, mineDmg: 1, drone: 0, droneBonus: 0, droneRate: 1, droneCd: 0, droneAng: 0,
+    beam: 0, beamCd: 2, beamW: 1, beamRate: 1, beamDmg: 1, well: 0, wellCd: 3, wellDur: 3, wellDmg: 1, shieldLv: 0, shield: 0, shieldBonus: 0, shieldCd: 8, shieldRate: 1,
   };
   p.maxHp = Math.round(p.maxHp * D.php); p.hp = p.maxHp;
   G = {
     p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
     spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
     enemySpd: D.spd, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
-    portal: null, daily: cfg, diff: dk, diffName: daily ? 'Daily' : D.name, shardMul: D.shards, dmgMul: D.dmg, spawnMul: D.spawn, hpMul: D.hp, extractAt: EXTRACT_AT, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], groups: {}, miniIdx: 0,
+    portal: null, daily: cfg, diff: dk, diffName: daily ? 'Daily' : D.name, shardMul: D.shards, dmgMul: D.dmg, spawnMul: D.spawn, hpMul: D.hp, extractAt: EXTRACT_AT, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], holes: [], groups: {}, miniIdx: 0, groupsDone: 0, minisDone: 0,
   };
   { const bp = ['bossFork', 'bossSent', 'bossCharge']; G.miniTypes = [bp.splice(Math.floor(R() * 3), 1)[0], bp.splice(Math.floor(R() * 2), 1)[0]]; }
   if (cfg){
@@ -464,6 +519,11 @@ function spawnBoss(type, grp, mult){
   G.groups[grp] = { total: e.hp * (t.ai === 'fork' ? 2.44 : 1), name: t.name, x: e.x, y: e.y };
   return e;
 }
+function hitPlayer(dmg){
+  const p = G.p;
+  if (p.shield > 0){ p.shield--; G.fx.push({ ring: true, x: p.x, y: p.y, t: .3, max: .3, rad: 55 }); sfx('syn'); return; }   // Firewall absorbs the hit
+  p.hp -= dmg;
+}
 function ebullet(e, ang, spd){ G.eb.push({ x: e.x, y: e.y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, t: 6, dmg: Math.max(8, e.dmg * .5) }); }
 function bossAI(e, a, dt){
   const p = G.p, d = Math.hypot(p.x - e.x, p.y - e.y), sp = e.spd * G.enemySpd;
@@ -507,7 +567,7 @@ function bossAI(e, a, dt){
       if (e.st <= 0){
         G.fx.push({ ring: true, x: e.x, y: e.y, t: .3, max: .3, rad: 80 }); burst(e.x, e.y, '#f60', 14); G.shake = Math.max(G.shake, 4); sfx('kill');
         if (p.inv <= 0 && Math.hypot(p.x - e.x, p.y - e.y) < 80 + p.r){
-          p.hp -= TYPES[e.type].boom * (1 + G.t / 200) * G.dmgMul * p.taken; p.inv = .5; G.shake = 7; sfx('hurt');
+          hitPlayer(TYPES[e.type].boom * (1 + G.t / 200) * G.dmgMul * p.taken); p.inv = .5; G.shake = 7; sfx('hurt');
           if (p.hp <= 0) endRun(false);
         }
         e.dead = true;
@@ -625,6 +685,7 @@ function update(dt){
   G.t += dt;
   if (G.bannerT > 0) G.bannerT -= dt;
   if (G.tip) G.tip.t -= dt;
+  achTick();
   if (G.t > 1.5) tip('move', 'Move with WASD / arrows or by dragging. Your weapon fires automatically - just keep moving and stay alive.');
   if (G.p.hp < G.p.maxHp * .3) tip('hp', 'Low HP! Keep moving away from enemies. Dying still banks half your loot, and Backup Drive / Self Repair cards help.');
   if (G.comboT > 0){ G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
@@ -753,6 +814,44 @@ function update(dt){
     }
   }
 
+  if (p.beam > 0){
+    p.beamCd -= dt;
+    if (p.beamCd <= 0){
+      const tg = near(p.x, p.y, 560);
+      if (tg){
+        p.beamCd = Math.max(1.2, 3.4 - p.beam * .35) / p.beamRate;
+        const a = Math.atan2(tg.y - p.y, tg.x - p.x), L = 620, wid = (10 + p.beam * 3) * p.beamW, cx = Math.cos(a), cy = Math.sin(a);
+        for (const e of G.enemies){
+          if (e.dead) continue;
+          const rx = e.x - p.x, ry = e.y - p.y, along = rx * cx + ry * cy;
+          if (along < 0 || along > L) continue;
+          if (Math.abs(rx * cy - ry * cx) < e.r + wid / 2) hurtEnemy(e, p.dmg * (2 + p.beam * .4) * p.beamDmg);
+        }
+        G.fx.push({ beam: { x: p.x, y: p.y, a, L, w: wid }, t: .18, max: .18 }); sfx('hit');
+      } else p.beamCd = .3;
+    }
+  }
+  if (p.well > 0){
+    p.wellCd -= dt;
+    if (p.wellCd <= 0){
+      const tg = near(p.x, p.y, 500);
+      if (tg){ p.wellCd = Math.max(3.5, 8 - p.well * .7); G.holes.push({ x: tg.x, y: tg.y, t: p.wellDur + p.well * .3, tick: 0, r: 110 + p.well * 12 }); }
+      else p.wellCd = .5;
+    }
+  }
+  for (const h of G.holes){
+    h.t -= dt; h.tick -= dt;
+    for (const e of G.enemies){
+      if (e.dead || e.grp) continue;
+      const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy);
+      if (d < h.r && d > 1){ const pull = 160 * dt; e.x += dx / d * pull; e.y += dy / d * pull; }
+    }
+    if (h.tick <= 0){ h.tick = .35; for (const e of G.enemies) if (!e.dead && Math.hypot(e.x - h.x, e.y - h.y) < h.r + e.r) hurtEnemy(e, p.dmg * (.6 + p.well * .15) * p.wellDmg); }
+  }
+  { const maxSh = p.shieldLv > 0 ? p.shieldLv + p.shieldBonus : 0, base = Math.max(3.5, 10 - p.shieldLv * 1.2);
+    if (maxSh > 0 && p.shield < maxSh){ p.shieldCd -= dt * p.shieldRate; if (p.shieldCd <= 0){ p.shield++; p.shieldCd = base; } }
+    else p.shieldCd = base; }
+
   // shots
   for (const s of G.shots){
     s.x += s.vx * dt; s.y += s.vy * dt; s.t -= dt;
@@ -776,7 +875,7 @@ function update(dt){
     }
     if (e.flash > 0) e.flash -= dt;
     if (!e.dead && e.dmg > 0 && Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r && p.inv <= 0){
-      p.hp -= e.dmg * (e.state === 'dash' ? 1.5 : 1) * p.taken; p.inv = .5; G.shake = 6; sfx('hurt');
+      hitPlayer(e.dmg * (e.state === 'dash' ? 1.5 : 1) * p.taken); p.inv = .5; G.shake = 6; sfx('hurt');
       burst(p.x, p.y, '#f66', 6);
       if (p.hp <= 0){ endRun(false); return; }
     }
@@ -785,7 +884,7 @@ function update(dt){
   for (const b of G.eb){
     b.x += b.vx * dt; b.y += b.vy * dt; b.t -= dt;
     if (p.inv <= 0 && Math.hypot(b.x - p.x, b.y - p.y) < p.r + 5){
-      b.t = 0; p.hp -= b.dmg * p.taken; p.inv = .5; G.shake = 5; sfx('hurt'); burst(p.x, p.y, '#f66', 6);
+      b.t = 0; hitPlayer(b.dmg * p.taken); p.inv = .5; G.shake = 5; sfx('hurt'); burst(p.x, p.y, '#f66', 6);
       if (p.hp <= 0){ endRun(false); return; }
     }
   }
@@ -833,7 +932,7 @@ function update(dt){
   for (const k of ['g', 'm']){                              // a boss group is defeated when none of its members remain
     const gr = G.groups[k];
     if (gr && !G.enemies.some(e => e.grp === k)){
-      G.chests.push({ x: gr.x, y: gr.y }); G.shake = 14; sfx('win'); G.groups[k] = null;
+      G.chests.push({ x: gr.x, y: gr.y }); G.shake = 14; sfx('win'); G.groups[k] = null; G.groupsDone++; if (k === 'm') G.minisDone++;
       if (k === 'g'){ G.boss = null; say('GUARDIAN DOWN - the portal is clear!', '#4f8'); }
       else say(gr.name + ' DESTROYED - bonus chest!', '#fc4');
     }
@@ -841,10 +940,11 @@ function update(dt){
   G.shots = G.shots.filter(s => s.t > 0);
   G.missiles = G.missiles.filter(m => m.t > 0);
   G.mines = G.mines.filter(m => m.t > 0);
+  G.holes = G.holes.filter(h => h.t > 0);
   G.gems = G.gems.filter(g => !g.got);
   G.loot = G.loot.filter(l => !l.got);
   G.chests = G.chests.filter(c => !c.got);
-  for (const f of G.fx){ f.t -= dt; if (!f.ring && !f.bolt){ f.x += f.vx * dt; f.y += f.vy * dt; } }
+  for (const f of G.fx){ f.t -= dt; if (!f.ring && !f.bolt && !f.beam){ f.x += f.vx * dt; f.y += f.vy * dt; } }
   G.fx = G.fx.filter(f => f.t > 0);
   for (const t of G.texts){ t.t -= dt; t.y -= 30 * dt; }
   G.texts = G.texts.filter(t => t.t > 0);
@@ -888,13 +988,15 @@ function endRun(extracted){
   const banked = Math.floor((extracted ? G.shards : Math.floor(G.shards / 2)) * G.shardMul);
   sfx(extracted ? 'win' : 'hurt');
   let bonus = 0, dtxt = '';
+  if (extracted){ unlock('extract'); if (G.diff === 'nightmare') unlock('nightmare'); if (G.daily) unlock('daily'); }
+  if (banked >= 200) unlock('loot200');
   if (G.daily){
     const k = G.daily.key, d = save.daily = (save.daily && save.daily.date === k) ? save.daily : Object.assign({}, save.daily, { date: k, best: 0, won: false });
     const sc = dscore(banked, G.kills, G.t, extracted), newBest = sc > (d.best || 0);
     d.best = Math.max(d.best || 0, sc);
     if (extracted && !d.won){
       d.won = true; bonus = 100;
-      d.streak = d.lastWin === dayKey(-1) ? (d.streak || 0) + 1 : 1; d.lastWin = k;
+      d.streak = d.lastWin === dayKey(-1) ? (d.streak || 0) + 1 : 1; d.lastWin = k; if (d.streak >= 3) unlock('streak3');
     }
     dtxt = `<br><b style="color:#fc4">DAILY SCORE ${sc}</b> ${newBest ? '(new best!)' : '(best ' + d.best + ')'}` +
       (bonus ? `<br>First extraction today: +${bonus} bonus shards &middot; streak ${d.streak}` : '') +
@@ -913,7 +1015,7 @@ function endRun(extracted){
   $('endTitle').textContent = extracted ? 'EXTRACTED!' : 'REALITY COLLAPSED';
   $('endTitle').style.color = extracted ? '#4f8' : '#f55';
   $('endText').innerHTML = `Time ${fmt(G.t)} &middot; Level ${G.p.lvl} &middot; Kills ${G.kills}<br>` +
-    `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}` + (G.shardMul !== 1 ? ` &middot; ${G.diffName} bonus x${G.shardMul}` : '') + dtxt;
+    `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}` + (G.shardMul !== 1 ? ` &middot; ${G.diffName} bonus x${G.shardMul}` : '') + dtxt + (G.achNew ? '<br><b style="color:#fc4">Achievements unlocked: ' + G.achNew.map(a => a.name + ' (+' + a.reward + ')').join(', ') + '</b>' : '');
   hb.style.display = 'none'; $('end').classList.add('show');
 }
 const hb = $('hb');
@@ -950,6 +1052,7 @@ function closeHow(){ $('howto').classList.remove('show'); save.seenHowTo = 1; pe
 $('htNext').onclick = () => { if (hi < HOW.length - 1){ hi++; renderHow(); } else closeHow(); };
 $('htBack').onclick = () => { if (hi > 0){ hi--; renderHow(); } };
 $('htSkip').onclick = closeHow;
+$('achBtn').onclick = () => { renderAch(); $('achov').classList.add('show'); }; $('achClose').onclick = () => $('achov').classList.remove('show');
 $('howBtn').onclick = () => { save.tips = {}; persist(); openHow(); };   // reopening also re-enables the one-time in-game hints
 if (!save.seenHowTo) openHow();
 
@@ -1069,6 +1172,13 @@ function draw(){
     const a = p.orbAng + i * 6.283 / p.orbit; ctx.shadowBlur = 14; ctx.shadowColor = '#8ff'; ctx.fillStyle = '#8ff'; poly(p.x + Math.cos(a) * 60, p.y + Math.sin(a) * 60, 10, 3, a + 1.57); ctx.fill(); ctx.shadowBlur = 0;
   }
 
+  for (const h of G.holes){
+    const k = Math.min(1, h.t);
+    ctx.globalAlpha = .12 + .2 * k; ctx.fillStyle = '#206'; ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, 6.283); ctx.fill();
+    ctx.globalAlpha = k; ctx.strokeStyle = '#a6f'; ctx.lineWidth = 3;
+    for (let i = 0; i < 3; i++){ const a0 = G.t * 4 + i * 2.094; ctx.beginPath(); ctx.arc(h.x, h.y, h.r * (.45 + .15 * i), a0, a0 + 1.4); ctx.stroke(); }
+    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(h.x, h.y, 12, 0, 6.283); ctx.fill(); ctx.globalAlpha = 1;
+  }
   for (const m of G.mines){
     const blink = m.arm > 0 || Math.floor(G.t * 4) % 2;
     ctx.fillStyle = blink ? '#f64' : '#822'; ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 6.283); ctx.fill();
@@ -1089,10 +1199,16 @@ function draw(){
   ctx.shadowBlur = 22; ctx.shadowColor = '#4ff';
   ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
   ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * .4, 0, 6.283); ctx.fill();
+  if (p.shield > 0){ ctx.strokeStyle = '#8cf'; ctx.lineWidth = 3; for (let i = 0; i < p.shield; i++){ ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 6 + i * 4, G.t * 2 + i, G.t * 2 + i + 4.4); ctx.stroke(); } }
   ctx.strokeStyle = '#4ff'; ctx.lineWidth = 1; ctx.globalAlpha = .3; ctx.beginPath(); ctx.arc(p.x, p.y, p.mag, 0, 6.283); ctx.stroke(); ctx.globalAlpha = 1;
 
   for (const f of G.fx){
-    if (f.bolt){ ctx.shadowBlur = 15; ctx.shadowColor = '#8cf'; ctx.strokeStyle = `rgba(170,220,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); f.bolt.forEach((q, i) => { const jx = i ? vr(-5, 5) : 0, jy = i ? vr(-5, 5) : 0; ctx[i ? 'lineTo' : 'moveTo'](q.x + jx, q.y + jy); }); ctx.stroke(); ctx.shadowBlur = 0; }
+    if (f.beam){
+      const b = f.beam, k = f.t / f.max;
+      ctx.shadowBlur = 20; ctx.shadowColor = '#f8f'; ctx.lineCap = 'round'; ctx.strokeStyle = `rgba(255,160,255,${k})`; ctx.lineWidth = b.w * (.4 + .6 * k);
+      ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + Math.cos(b.a) * b.L, b.y + Math.sin(b.a) * b.L); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,255,255,${k})`; ctx.lineWidth = b.w * .35 * k + 1; ctx.stroke(); ctx.shadowBlur = 0;
+    } else if (f.bolt){ ctx.shadowBlur = 15; ctx.shadowColor = '#8cf'; ctx.strokeStyle = `rgba(170,220,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); f.bolt.forEach((q, i) => { const jx = i ? vr(-5, 5) : 0, jy = i ? vr(-5, 5) : 0; ctx[i ? 'lineTo' : 'moveTo'](q.x + jx, q.y + jy); }); ctx.stroke(); ctx.shadowBlur = 0; }
     else if (f.ring){ ctx.strokeStyle = `rgba(255,255,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, f.rad * (1 - f.t / f.max), 0, 6.283); ctx.stroke(); }
     else { ctx.fillStyle = f.col; ctx.globalAlpha = Math.min(1, f.t * 3); ctx.fillRect(f.x - 3, f.y - 3, 6, 6); ctx.globalAlpha = 1; }
   }

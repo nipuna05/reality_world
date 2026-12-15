@@ -84,9 +84,16 @@ Easy, Normal, Hard and Nightmare (menu selector, saved). They scale enemy HP, da
 
 Each type gets a one-time hint the first time it spawns.
 
+## v12: New weapons and achievements
+- **Prism Beam**: a piercing laser that cuts a line through every enemy in its path.
+- **Black Hole**: drops a singularity on the enemy pack that pulls and crushes them (bosses are damaged but not pulled).
+- **Firewall**: a shield that blocks one hit (stacking charges) and recharges over time.
+- **6 new synergies** (19 total): Prism, Overcharge, Supernova, Singularity, Bulwark, Aegis Blades.
+- **12 achievements** that pay shard rewards (Made it out, Boss slayer, Combo master, Arsenal, Nightmare fuel, ...). Progress is saved; see the Achievements button in the menu, and unlocks are listed on the end screen.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
-- Balance tuning from playtests, more weapons
+- Balance tuning from playtests, character classes with different starting loadouts
 
 ## Sources
 - [From Tarkov to Arc Raiders: extraction shooters](https://www.thestar.com.my/tech/tech-news/2026/04/06/from-tarkov-to-arc-raiders-the-evolving-landscape-of-extraction-shooters)
