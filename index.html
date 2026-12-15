@@ -53,6 +53,7 @@
   <h1>REALITY WORLD</h1>
   <p class="sub">Reality is glitching. Survive the waves, loot the shards, pick your cards - then reach the extraction portal before the world collapses.</p>
   <div>Banked shards: <b id="bank">0</b> &nbsp;|&nbsp; Best extraction: <b id="best">0</b></div>
+  <div id="dailyBox" class="card glitch" style="width:min(92vw,520px);box-sizing:border-box;margin:10px 0;text-align:center"></div>
   <div class="shop" id="shop"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
   <button id="fs">Fullscreen</button>
@@ -73,6 +74,7 @@
 <div id="end" class="ov">
   <h2 id="endTitle"></h2>
   <p class="sub" id="endText"></p>
+  <button id="share" style="display:none">Copy result</button>
   <button id="again">Back to menu</button>
 </div>
 
@@ -90,13 +92,19 @@ function resize(){
 addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 150)); resize();
 
 const $ = id => document.getElementById(id);
-const rnd = (a, b) => a + Math.random() * (b - a);
-const pick = a => a[Math.floor(Math.random() * a.length)];
+let RNG = Math.random;                         // swapped for a seeded generator in daily runs
+const R = () => RNG();
+const rnd = (a, b) => a + R() * (b - a);       // gameplay randomness (seeded in daily)
+const vr = (a, b) => a + Math.random() * (b - a); // visual-only randomness (never seeded)
+const pick = a => a[Math.floor(R() * a.length)];
+function mulberry32(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hashStr(str){ let h = 2166136261; for (const c of str){ h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+const dayKey = (off = 0) => new Date(Date.now() + off * 864e5).toISOString().slice(0, 10);   // UTC date: same challenge worldwide
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // ---------- Save / meta progression ----------
 const SAVE_KEY = 'reality_world_save_v1';
-const save = Object.assign({ shards: 0, best: 0, meta: {} }, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
+const save = Object.assign({ shards: 0, best: 0, meta: {}, daily: {} }, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
 const persist = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
 
 const META = [
@@ -109,6 +117,13 @@ const META = [
 const mlv = id => save.meta[id] || 0;
 
 function renderMenu(){
+  const dc = dailyCfg(dayKey()), d = save.daily || {}, today = d.date === dc.key;
+  $('dailyBox').innerHTML = `<b style="font-size:18px">DAILY CHALLENGE &middot; ${dc.key}</b><br>` +
+    dc.mods.map(m => `<small><b>${m.name}</b> - ${m.desc}</small>`).join('<br>') +
+    `<br><small>Start weapon: <b>${CARDS.find(c => c.id === dc.start).name}</b> &middot; no permanent upgrades &middot; resets 00:00 UTC</small><br>` +
+    `<small>Best today: <b>${today ? d.best : '-'}</b> &middot; Streak: <b>${d.streak || 0}</b> day(s)${today && d.won ? ' &middot; &#10003; extracted today' : ''}</small><br>` +
+    `<button id="daily" style="font-size:18px;padding:10px 28px;border-color:#fc4">PLAY DAILY</button>`;
+  $('daily').onclick = () => { $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(true); last = performance.now(); };
   $('bank').textContent = save.shards;
   $('best').textContent = save.best;
   const shop = $('shop'); shop.innerHTML = '';
@@ -197,6 +212,23 @@ const SHIFTS = [
   { id: 'lowg', name: 'LOW GRAVITY', desc: 'You glide - move speed +40%' },
 ];
 
+// ---------- Daily challenge ----------
+const DMODS = [
+  { id: 'glass', name: 'Glass World',  desc: 'Half HP, +50% damage',                  apply: (p) => { p.maxHp *= .5; p.hp = p.maxHp; p.dmg *= 1.5; } },
+  { id: 'horde', name: 'Horde Day',    desc: '+50% enemies, +50% shard drops',        apply: (p, g) => { g.spawnMul = 1.5; p.luck *= 1.5; } },
+  { id: 'rush',  name: 'Overdrive',    desc: 'You +20% speed, enemies +25% speed',    apply: (p, g) => { p.spd *= 1.2; g.enemySpd *= 1.25; } },
+  { id: 'gold',  name: 'Gold Rush',    desc: 'Shard drops x2, enemies +40% HP',       apply: (p, g) => { p.luck *= 2; g.hpMul = 1.4; } },
+  { id: 'paper', name: 'Paper Armor',  desc: 'Take +40% damage, +30% fire rate',      apply: (p) => { p.taken *= 1.4; p.rate *= 1.3; } },
+  { id: 'warp',  name: 'Time Warp',    desc: 'Portal opens at 3:00 instead of 4:00',  apply: (p, g) => { g.extractAt = 180; } },
+];
+const DSTART = ['chain', 'missile', 'mine', 'drone', 'orbit', 'nova'];
+function dailyCfg(key){
+  const r = mulberry32(hashStr('rw:' + key)), pool = DMODS.slice(), mods = [];
+  while (mods.length < 2) mods.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+  return { key, seed: hashStr('run:' + key), mods, start: DSTART[Math.floor(r() * DSTART.length)] };
+}
+const dscore = (banked, kills, t, extracted) => banked * 10 + kills * 2 + Math.floor(t) * 3 + (extracted ? 1000 : 0);
+
 // ---------- Game state ----------
 let G = null;
 const keys = {};
@@ -216,13 +248,16 @@ cv.addEventListener('contextmenu', e => e.preventDefault());
 const EXTRACT_AT = 240;   // seconds until the portal opens
 const EXTRACT_HOLD = 3;   // seconds to stand in it
 
-function newGame(){
+function newGame(daily){
+  const cfg = daily ? dailyCfg(dayKey()) : null;
+  RNG = cfg ? mulberry32(cfg.seed) : Math.random;
+  const ml = id => cfg ? 0 : mlv(id);   // daily runs ignore permanent upgrades, so everyone is equal
   const p = {
     x: 0, y: 0, r: 12,
-    maxHp: 100 + mlv('hp') * 15, hp: 0,
-    spd: 190 * (1 + mlv('spd') * .06),
-    dmg: 10 * (1 + mlv('dmg') * .1), rate: 2, proj: 1, pierce: 0,
-    mag: 70 * (1 + mlv('mag') * .25), luck: 1 + mlv('luck') * .12,
+    maxHp: 100 + ml('hp') * 15, hp: 0,
+    spd: 190 * (1 + ml('spd') * .06),
+    dmg: 10 * (1 + ml('dmg') * .1), rate: 2, proj: 1, pierce: 0,
+    mag: 70 * (1 + ml('mag') * .25), luck: 1 + ml('luck') * .12,
     orbit: 0, nova: 0, regen: 0, xpMul: 1, taken: 1,
     xp: 0, lvl: 1, next: 5, cd: 0, novaCd: 4, orbAng: 0, inv: 0, comboCap: 3, failsafe: false,
     chain: 0, chainCd: 2, chainJ: 0, chainDmg: 1, missile: 0, missCd: 2, missBonus: 0, mine: 0, mineCd: 3, mineRad: 1, mineDmg: 1, drone: 0, droneBonus: 0, droneRate: 1, droneCd: 0, droneAng: 0,
@@ -232,8 +267,13 @@ function newGame(){
     p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
     spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
     enemySpd: 1, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
-    portal: null, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null,
+    portal: null, daily: cfg, spawnMul: 1, hpMul: 1, extractAt: EXTRACT_AT, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null,
   };
+  if (cfg){
+    cfg.mods.forEach(m => m.apply(p, G));
+    const sc = CARDS.find(c => c.id === cfg.start); sc.apply(p); G.taken[sc.id] = 1;
+    say('DAILY ' + cfg.key + ': ' + cfg.mods.map(m => m.name).join(' + ') + ' | start: ' + sc.name, '#fc4');
+  }
 }
 
 // ---------- Enemies ----------
@@ -251,8 +291,8 @@ function spawnEnemy(type, angle){
   const weak = G.shift && G.shift.id === 'swarm' ? .6 : 1;
   const en = {
     type, x: p.x + Math.cos(ang) * d, y: p.y + Math.sin(ang) * d,
-    r: t.r, hp: t.hp * scale * weak, maxHp: t.hp * scale * weak,
-    spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200), flash: 0, wob: rnd(0, 6.28), flank: type === 'runner' || Math.random() < .3,
+    r: t.r, hp: t.hp * scale * weak * G.hpMul, maxHp: t.hp * scale * weak * G.hpMul,
+    spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200), flash: 0, wob: rnd(0, 6.28), flank: type === 'runner' || R() < .3,
   };
   G.enemies.push(en); return en;
 }
@@ -260,10 +300,10 @@ function spawnEnemy(type, angle){
 function spawnLogic(dt){
   G.spawnCd -= dt;
   const swarm = G.shift && G.shift.id === 'swarm' ? 2 : 1;
-  const interval = Math.max(.1, .6 - G.t / 300) / swarm;
+  const interval = Math.max(.1, .6 - G.t / 300) / swarm / G.spawnMul;
   if (G.spawnCd <= 0 && G.enemies.length < 350){
     G.spawnCd = interval;
-    const r = Math.random(), t = G.t;
+    const r = R(), t = G.t;
     spawnEnemy(t > 90 && r < .12 ? 'tank' : t > 30 && r < .4 ? 'runner' : 'glitch');
   }
   G.packT -= dt;
@@ -285,7 +325,7 @@ function spawnLogic(dt){
 // ---------- Helpers ----------
 function say(text, col){ G.banner = { text, col: col || '#4ff' }; G.bannerT = 3; }
 function floatText(x, y, s, col){ G.texts.push({ x, y, s, col: col || '#fff', t: .7 }); }
-function burst(x, y, col, n){ for (let i = 0; i < n; i++){ const a = rnd(0, 6.28), v = rnd(40, 160); G.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: rnd(.2, .5), col }); } }
+function burst(x, y, col, n){ for (let i = 0; i < n; i++){ const a = vr(0, 6.28), v = vr(40, 160); G.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: rnd(.2, .5), col }); } }
 
 function hurtEnemy(e, dmg){
   e.hp -= dmg; e.flash = .08; if (Math.random() < .3) sfx('hit');
@@ -300,12 +340,12 @@ function killEnemy(e){
   G.gems.push({ x: e.x, y: e.y, v: t.xp });
   const mult = G.shift && G.shift.id === 'blackout' ? 2 : 1;
   const chance = (e.type === 'elite' || e.type === 'boss' ? 1 : .22) * G.p.luck;
-  if (Math.random() < chance){
+  if (R() < chance){
     const cm = Math.min(G.p.comboCap, 1 + G.combo / 60);
     const v = Math.ceil((e.type === 'boss' ? 60 : e.type === 'elite' ? 15 : e.type === 'tank' ? 3 : 1) * mult * cm);
     G.loot.push({ x: e.x + rnd(-6, 6), y: e.y + rnd(-6, 6), v });
   }
-  if (e.type === 'elite' || e.type === 'boss' || Math.random() < .012 * G.p.luck) G.chests.push({ x: e.x, y: e.y });
+  if (e.type === 'elite' || e.type === 'boss' || R() < .012 * G.p.luck) G.chests.push({ x: e.x, y: e.y });
   if (e.type === 'boss'){ G.boss = null; say('GUARDIAN DOWN - the portal is clear!', '#4f8'); G.shake = 14; }
   G.combo++; G.comboT = 2; sfx('kill');
 }
@@ -492,7 +532,7 @@ function update(dt){
   }
 
   // extraction portal
-  if (G.t >= EXTRACT_AT && !G.portal){
+  if (G.t >= G.extractAt && !G.portal){
     const a = rnd(0, 6.28);
     G.portal = { x: p.x + Math.cos(a) * 700, y: p.y + Math.sin(a) * 700, r: 60 };
     say('EXTRACTION PORTAL OPEN - a GUARDIAN protects it!', '#4f8'); sfx('boss');
@@ -535,7 +575,7 @@ function levelUp(free){
   while (choices.length < 3 && pool.length){
     // weight: commons likely, glitch cards rare
     const c = pick(pool), w = c.rar === 'common' ? 1 : c.rar === 'rare' ? .6 : .35;
-    if (Math.random() < w && !choices.includes(c)) choices.push(c);
+    if (R() < w && !choices.includes(c)) choices.push(c);
   }
   if (!choices.length){ p.hp = p.maxHp; return; }
   G.paused = true;
@@ -555,16 +595,33 @@ function endRun(extracted){
   if (G.over) return; G.over = true;
   const banked = extracted ? G.shards : Math.floor(G.shards / 2);
   sfx(extracted ? 'win' : 'hurt');
-  save.shards += banked;
+  let bonus = 0, dtxt = '';
+  if (G.daily){
+    const k = G.daily.key, d = save.daily = (save.daily && save.daily.date === k) ? save.daily : Object.assign({}, save.daily, { date: k, best: 0, won: false });
+    const sc = dscore(banked, G.kills, G.t, extracted), newBest = sc > (d.best || 0);
+    d.best = Math.max(d.best || 0, sc);
+    if (extracted && !d.won){
+      d.won = true; bonus = 100;
+      d.streak = d.lastWin === dayKey(-1) ? (d.streak || 0) + 1 : 1; d.lastWin = k;
+    }
+    dtxt = `<br><b style="color:#fc4">DAILY SCORE ${sc}</b> ${newBest ? '(new best!)' : '(best ' + d.best + ')'}` +
+      (bonus ? `<br>First extraction today: +${bonus} bonus shards &middot; streak ${d.streak}` : '') +
+      `<br><small>${G.daily.mods.map(m => m.name).join(' + ')}</small>`;
+    G.share = `Reality World Daily ${k}\n${extracted ? 'EXTRACTED' : 'Collapsed'} | score ${sc}\n${G.daily.mods.map(m => m.name).join(' + ')}\nLv ${G.p.lvl} | ${G.kills} kills | ${fmt(G.t)}\nhttps://nipuna05.github.io/reality_world/`;
+  }
+  $('share').style.display = G.daily ? '' : 'none'; $('share').textContent = 'Copy result';
+  save.shards += banked + bonus;
   if (extracted) save.best = Math.max(save.best, banked);
   persist();
   $('endTitle').textContent = extracted ? 'EXTRACTED!' : 'REALITY COLLAPSED';
   $('endTitle').style.color = extracted ? '#4f8' : '#f55';
   $('endText').innerHTML = `Time ${fmt(G.t)} &middot; Level ${G.p.lvl} &middot; Kills ${G.kills}<br>` +
-    `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}`;
+    `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}` + dtxt;
   hb.style.display = 'none'; $('end').classList.add('show');
 }
 const hb = $('hb');
+$('share').onclick = () => { const txt = G ? G.share : lastShare; const done = () => { $('share').textContent = 'Copied!'; }; try { navigator.clipboard.writeText(txt).then(done, () => { if (navigator.share) navigator.share({ text: txt }); }); } catch (_) { if (navigator.share) navigator.share({ text: txt }); } };
+let lastShare = '';
 function doPause(){ if (!G || G.over || G.paused) return; G.paused = true; G.manual = true; touch.on = false; touch.id = null; $('pause').classList.add('show'); }
 function doResume(){ if (!G || !G.manual) return; G.manual = false; G.paused = false; $('pause').classList.remove('show'); last = performance.now(); }
 $('pauseBtn').onclick = doPause; $('resume').onclick = doResume;
@@ -575,7 +632,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) doPau
 addEventListener('keydown', e => { if (e.key === 'Escape' || e.key.toLowerCase() === 'p'){ G && G.manual ? doResume() : doPause(); } });
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof location !== 'undefined' && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
 $('again').onclick = () => { $('end').classList.remove('show'); hb.style.display = 'none'; G = null; renderMenu(); $('menu').classList.add('show'); };
-$('play').onclick = () => { $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(); last = performance.now(); };
+$('play').onclick = () => { $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(false); last = performance.now(); };
 
 const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
@@ -590,7 +647,7 @@ function draw(){
   const p = G.p;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#07070d'; ctx.fillRect(0, 0, W, H);
-  const sx = G.shake ? rnd(-G.shake, G.shake) : 0, sy = G.shake ? rnd(-G.shake, G.shake) : 0;
+  const sx = G.shake ? vr(-G.shake, G.shake) : 0, sy = G.shake ? vr(-G.shake, G.shake) : 0;
   ctx.save(); ctx.translate(W / 2 + sx, H / 2 + sy); ctx.scale(Z, Z); ctx.translate(-p.x, -p.y);
 
   // grid; hue drifts with time = "reality" slowly degrading
@@ -624,7 +681,7 @@ function draw(){
     const face = Math.atan2(p.y - e.y, p.x - e.x), big = e.type === 'elite' || e.type === 'boss';
     if (big){ ctx.shadowBlur = 25; ctx.shadowColor = t.col; }
     if (t.shape === 'sq'){
-      const j = Math.sin(G.t * 30 + e.wob) > .92 ? rnd(-3, 3) : 0;   // glitch jitter
+      const j = Math.sin(G.t * 30 + e.wob) > .92 ? vr(-3, 3) : 0;   // glitch jitter
       ctx.fillStyle = 'rgba(0,255,255,.55)'; ctx.fillRect(e.x - e.r - 2 + j, e.y - e.r, e.r * 2, e.r * 2);   // RGB split
       ctx.fillStyle = e.flash > 0 ? '#fff' : t.col; ctx.fillRect(e.x - e.r + j, e.y - e.r, e.r * 2, e.r * 2);
       ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(e.x - e.r * .45 + j, e.y - e.r * .45, e.r * .9, e.r * .9);
@@ -674,7 +731,7 @@ function draw(){
   ctx.strokeStyle = '#4ff'; ctx.lineWidth = 1; ctx.globalAlpha = .3; ctx.beginPath(); ctx.arc(p.x, p.y, p.mag, 0, 6.283); ctx.stroke(); ctx.globalAlpha = 1;
 
   for (const f of G.fx){
-    if (f.bolt){ ctx.shadowBlur = 15; ctx.shadowColor = '#8cf'; ctx.strokeStyle = `rgba(170,220,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); f.bolt.forEach((q, i) => { const jx = i ? rnd(-5, 5) : 0, jy = i ? rnd(-5, 5) : 0; ctx[i ? 'lineTo' : 'moveTo'](q.x + jx, q.y + jy); }); ctx.stroke(); ctx.shadowBlur = 0; }
+    if (f.bolt){ ctx.shadowBlur = 15; ctx.shadowColor = '#8cf'; ctx.strokeStyle = `rgba(170,220,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); f.bolt.forEach((q, i) => { const jx = i ? vr(-5, 5) : 0, jy = i ? vr(-5, 5) : 0; ctx[i ? 'lineTo' : 'moveTo'](q.x + jx, q.y + jy); }); ctx.stroke(); ctx.shadowBlur = 0; }
     else if (f.ring){ ctx.strokeStyle = `rgba(255,255,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, f.rad * (1 - f.t / f.max), 0, 6.283); ctx.stroke(); }
     else { ctx.fillStyle = f.col; ctx.globalAlpha = Math.min(1, f.t * 3); ctx.fillRect(f.x - 3, f.y - 3, 6, 6); ctx.globalAlpha = 1; }
   }
@@ -689,7 +746,7 @@ function draw(){
       g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.97)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     } else {
       ctx.fillStyle = 'rgba(255,0,255,.05)'; ctx.fillRect(0, 0, W, H);
-      for (let i = 0; i < 3; i++){ ctx.fillStyle = 'rgba(0,255,255,.07)'; ctx.fillRect(0, rnd(0, H), W, rnd(2, 8)); }
+      for (let i = 0; i < 3; i++){ ctx.fillStyle = 'rgba(0,255,255,.07)'; ctx.fillRect(0, vr(0, H), W, vr(2, 8)); }
     }
   }
 
@@ -716,12 +773,13 @@ function drawHud(){
   // timer
   ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui'; ctx.fillStyle = '#fff';
   ctx.fillText(G.portal ? (G.boss ? 'KILL THE GUARDIAN' : 'EXTRACT NOW') : fmt(G.t), W / 2, 32);
-  if (!G.portal){ ctx.font = '12px system-ui'; ctx.fillStyle = '#9a9ad0'; ctx.fillText('portal opens at ' + fmt(EXTRACT_AT), W / 2, 48); }
+  if (!G.portal){ ctx.font = '12px system-ui'; ctx.fillStyle = '#9a9ad0'; ctx.fillText('portal opens at ' + fmt(G.extractAt), W / 2, 48); }
   // arrow to portal
   if (G.portal && dist(G.portal, p) > 120){
     const a = Math.atan2(G.portal.y - p.y, G.portal.x - p.x), ax = W / 2 + Math.cos(a) * 90 * Z, ay = H / 2 + Math.sin(a) * 90 * Z;
     ctx.fillStyle = '#4f8'; poly(ax, ay, 12, 3, a); ctx.fill();
   }
+  if (G.daily){ ctx.textAlign = 'left'; ctx.fillStyle = '#fc4'; ctx.font = 'bold 12px system-ui'; ctx.fillText('DAILY ' + G.daily.key + '  |  score ~' + dscore(G.shards, G.kills, G.t, false), 16, 124); }
   // floating touch joystick
   if (touch.on){
     const dx = touch.x - touch.sx, dy = touch.y - touch.sy, m = Math.hypot(dx, dy), k = m > 55 ? 55 / m : 1;

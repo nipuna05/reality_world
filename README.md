@@ -36,9 +36,15 @@ Gap: I found no reliable 2026 data on hybrid-casual or mobile, so those were not
 - Sharp rendering on high-DPI screens; the camera zooms out on small screens; responsive menus and cards.
 - Installable PWA (manifest, service worker, icons): use "Add to Home Screen" for fullscreen play.
 
+## v5: Daily challenge
+- One challenge per UTC day, the same for everyone: 2 modifiers (Glass World, Horde Day, Overdrive, Gold Rush, Paper Armor, Time Warp) and a fixed starting weapon. Permanent upgrades are disabled so everyone is equal.
+- Seeded randomness for card offers, spawns and drops. This is not a replay system, so exact outcomes still depend on how you play.
+- Score = banked shards x10 + kills x2 + time x3 + 1000 for extracting. Best score per day and a streak are saved locally; the first extraction each day gives +100 bonus shards.
+- "Copy result" button for sharing. There is no global leaderboard yet (it would need a backend).
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
-- Daily seed runs, music, more bosses
+- Online leaderboard for the daily, music, more bosses
 
 ## Sources
 - [From Tarkov to Arc Raiders: extraction shooters](https://www.thestar.com.my/tech/tech-news/2026/04/06/from-tarkov-to-arc-raiders-the-evolving-landscape-of-extraction-shooters)
