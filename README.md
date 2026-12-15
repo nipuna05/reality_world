@@ -31,10 +31,14 @@ Gap: I found no reliable 2026 data on hybrid-casual or mobile, so those were not
 - **7 new synergies** (13 total): Storm Front, Swarm Launch, Minefield, Overwatch, Conductive, Salvage, AI Swarm.
 - Visual polish and rebalance (glow, trails, packs, surround events, flanking).
 
+## v4: mobile
+- Floating touch joystick (analog speed, one finger), pause and mute buttons, auto-pause when the tab is hidden.
+- Sharp rendering on high-DPI screens; the camera zooms out on small screens; responsive menus and cards.
+- Installable PWA (manifest, service worker, icons): use "Add to Home Screen" for fullscreen play.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
 - Daily seed runs, music, more bosses
-- Mobile packaging (PWA)
 
 ## Sources
 - [From Tarkov to Arc Raiders: extraction shooters](https://www.thestar.com.my/tech/tech-news/2026/04/06/from-tarkov-to-arc-raiders-the-evolving-landscape-of-extraction-shooters)

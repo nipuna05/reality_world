@@ -2,13 +2,32 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07070d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Reality World</title>
 <style>
   html,body{margin:0;height:100%;background:#07070d;overflow:hidden;font-family:system-ui,Segoe UI,sans-serif;color:#e8e8ff;touch-action:none}
-  canvas{display:block;width:100vw;height:100vh}
+  canvas{display:block;touch-action:none;-webkit-user-select:none;user-select:none}
+  html{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
   .ov{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,5,12,.88);text-align:center;padding:16px;box-sizing:border-box;overflow:auto}
+  .ov{justify-content:flex-start;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+  .ov>:first-child{margin-top:auto}.ov>:last-child{margin-bottom:auto}
   .ov.show{display:flex}
+  .hb{position:fixed;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));display:none;gap:6px;z-index:2}
+  .hb button{width:44px;height:44px;padding:0;margin:0;font-size:20px;border-radius:50%;background:rgba(20,20,45,.7)}
+  @media (max-width:600px){
+    h1{font-size:30px;letter-spacing:2px}
+    .cards{flex-direction:column;align-items:center;width:100%}
+    .card{width:min(92vw,360px);min-height:0;box-sizing:border-box}
+    .shop{grid-template-columns:1fr}
+    button{min-height:44px}
+  }
   h1{font-size:44px;margin:0 0 4px;letter-spacing:4px;background:linear-gradient(90deg,#4ff,#f4f);-webkit-background-clip:text;color:transparent}
   h2{margin:0 0 12px}
   p.sub{opacity:.7;margin:0 0 18px;max-width:520px}
@@ -28,6 +47,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<div class="hb" id="hb"><button id="muteBtn" aria-label="Mute">&#128266;</button><button id="pauseBtn" aria-label="Pause">&#10074;&#10074;</button></div>
 
 <div id="menu" class="ov show">
   <h1>REALITY WORLD</h1>
@@ -35,7 +55,14 @@
   <div>Banked shards: <b id="bank">0</b> &nbsp;|&nbsp; Best extraction: <b id="best">0</b></div>
   <div class="shop" id="shop"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
-  <div class="keys">Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
+  <button id="fs">Fullscreen</button>
+  <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
+</div>
+
+<div id="pause" class="ov">
+  <h2>Paused</h2>
+  <button id="resume" style="font-size:20px;padding:12px 36px">RESUME</button>
+  <button id="quit">Quit run (keep 50% loot)</button>
 </div>
 
 <div id="levelup" class="ov">
@@ -53,9 +80,14 @@
 (() => {
 'use strict';
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-let W, H;
-function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; }
-addEventListener('resize', resize); resize();
+let W, H, DPR = 1, Z = 1, VW, VH;
+function resize(){
+  W = innerWidth; H = innerHeight; DPR = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  Z = Math.max(.6, Math.min(1, Math.min(W, H) / 620));   // zoom out on small screens so phones see enough of the arena
+  VW = W / Z; VH = H / Z;
+}
+addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 150)); resize();
 
 const $ = id => document.getElementById(id);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -170,10 +202,16 @@ let G = null;
 const keys = {};
 addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
-const touch = { on: false, sx: 0, sy: 0, x: 0, y: 0 };
-cv.addEventListener('pointerdown', e => { touch.on = true; touch.sx = touch.x = e.clientX; touch.sy = touch.y = e.clientY; });
-cv.addEventListener('pointermove', e => { if (touch.on) { touch.x = e.clientX; touch.y = e.clientY; } });
-addEventListener('pointerup', () => touch.on = false);
+const touch = { id: null, on: false, sx: 0, sy: 0, x: 0, y: 0 };
+cv.addEventListener('pointerdown', e => {
+  if (touch.id !== null) return;   // one finger drives the joystick; extra fingers are ignored
+  touch.id = e.pointerId; touch.on = true; touch.sx = touch.x = e.clientX; touch.sy = touch.y = e.clientY;
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+});
+cv.addEventListener('pointermove', e => { if (touch.on && e.pointerId === touch.id){ touch.x = e.clientX; touch.y = e.clientY; } });
+const endTouch = e => { if (e.pointerId === touch.id){ touch.on = false; touch.id = null; } };
+addEventListener('pointerup', endTouch); addEventListener('pointercancel', endTouch);
+cv.addEventListener('contextmenu', e => e.preventDefault());
 
 const EXTRACT_AT = 240;   // seconds until the portal opens
 const EXTRACT_HOLD = 3;   // seconds to stand in it
@@ -208,7 +246,7 @@ const TYPES = {
 };
 
 function spawnEnemy(type, angle){
-  const t = TYPES[type], p = G.p, ang = angle === undefined ? rnd(0, Math.PI * 2) : angle + rnd(-.25, .25), d = Math.max(W, H) * .6 + 40;
+  const t = TYPES[type], p = G.p, ang = angle === undefined ? rnd(0, Math.PI * 2) : angle + rnd(-.25, .25), d = Math.max(VW, VH) * .6 + 40;
   const scale = 1 + G.t / 55;
   const weak = G.shift && G.shift.id === 'swarm' ? .6 : 1;
   const en = {
@@ -290,8 +328,8 @@ function update(dt){
   // movement
   let dx = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
   let dy = (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);
-  if (touch.on){ const tx = touch.x - touch.sx, ty = touch.y - touch.sy, m = Math.hypot(tx, ty); if (m > 8){ dx = tx / m; dy = ty / m; } }
-  const m = Math.hypot(dx, dy); if (m > 0){ dx /= m; dy /= m; }
+  if (touch.on){ const tx = touch.x - touch.sx, ty = touch.y - touch.sy, m = Math.hypot(tx, ty); if (m > 8){ const mag = Math.min(1, m / 50); dx = tx / m * mag; dy = ty / m * mag; } }
+  const m = Math.hypot(dx, dy); if (m > 1){ dx /= m; dy /= m; }
   if (G.shift && G.shift.id === 'mirror'){ dx = -dx; dy = -dy; }
   const sp = p.spd * (G.shift && G.shift.id === 'lowg' ? 1.4 : 1);
   p.x += dx * sp * dt; p.y += dy * sp * dt;
@@ -427,7 +465,7 @@ function update(dt){
       burst(p.x, p.y, '#f66', 6);
       if (p.hp <= 0){ endRun(false); return; }
     }
-    if (e.type !== 'boss' && dist(e, p) > Math.max(W, H) * 1.4) e.dead = true; // despawn stragglers
+    if (e.type !== 'boss' && dist(e, p) > Math.max(VW, VH) * 1.4) e.dead = true; // despawn stragglers
   }
   // soft separation so enemies don't stack into one pixel
   for (let i = 0; i < G.enemies.length; i += 2){
@@ -524,10 +562,20 @@ function endRun(extracted){
   $('endTitle').style.color = extracted ? '#4f8' : '#f55';
   $('endText').innerHTML = `Time ${fmt(G.t)} &middot; Level ${G.p.lvl} &middot; Kills ${G.kills}<br>` +
     `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}`;
-  $('end').classList.add('show');
+  hb.style.display = 'none'; $('end').classList.add('show');
 }
-$('again').onclick = () => { $('end').classList.remove('show'); G = null; renderMenu(); $('menu').classList.add('show'); };
-$('play').onclick = () => { $('menu').classList.remove('show'); newGame(); last = performance.now(); };
+const hb = $('hb');
+function doPause(){ if (!G || G.over || G.paused) return; G.paused = true; G.manual = true; touch.on = false; touch.id = null; $('pause').classList.add('show'); }
+function doResume(){ if (!G || !G.manual) return; G.manual = false; G.paused = false; $('pause').classList.remove('show'); last = performance.now(); }
+$('pauseBtn').onclick = doPause; $('resume').onclick = doResume;
+$('quit').onclick = () => { if (G){ G.manual = false; $('pause').classList.remove('show'); endRun(false); } };
+$('muteBtn').onclick = () => { muted = !muted; $('muteBtn').innerHTML = muted ? '&#128263;' : '&#128266;'; };
+$('fs').onclick = () => { const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen).call(d); screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (_) {} };
+document.addEventListener('visibilitychange', () => { if (document.hidden) doPause(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' || e.key.toLowerCase() === 'p'){ G && G.manual ? doResume() : doPause(); } });
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof location !== 'undefined' && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
+$('again').onclick = () => { $('end').classList.remove('show'); hb.style.display = 'none'; G = null; renderMenu(); $('menu').classList.add('show'); };
+$('play').onclick = () => { $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(); last = performance.now(); };
 
 const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
@@ -540,21 +588,21 @@ function poly(x, y, r, n, rot){
 
 function draw(){
   const p = G.p;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#07070d'; ctx.fillRect(0, 0, W, H);
   const sx = G.shake ? rnd(-G.shake, G.shake) : 0, sy = G.shake ? rnd(-G.shake, G.shake) : 0;
-  const cx = W / 2 - p.x + sx, cy = H / 2 - p.y + sy;
-  ctx.save(); ctx.translate(cx, cy);
+  ctx.save(); ctx.translate(W / 2 + sx, H / 2 + sy); ctx.scale(Z, Z); ctx.translate(-p.x, -p.y);
 
   // grid; hue drifts with time = "reality" slowly degrading
   const gs = 80, hue = (G.t * 4) % 360, glitchy = G.shift ? 1 : 0;
   ctx.strokeStyle = `hsla(${hue},70%,45%,${glitchy ? .45 : .28})`; ctx.lineWidth = 1;
   ctx.beginPath();
-  for (let x = Math.floor((p.x - W / 2) / gs) * gs; x < p.x + W / 2 + gs; x += gs){ ctx.moveTo(x, p.y - H / 2 - gs); ctx.lineTo(x, p.y + H / 2 + gs); }
-  for (let y = Math.floor((p.y - H / 2) / gs) * gs; y < p.y + H / 2 + gs; y += gs){ ctx.moveTo(p.x - W / 2 - gs, y); ctx.lineTo(p.x + W / 2 + gs, y); }
+  for (let x = Math.floor((p.x - VW / 2) / gs) * gs; x < p.x + VW / 2 + gs; x += gs){ ctx.moveTo(x, p.y - VH / 2 - gs); ctx.lineTo(x, p.y + VH / 2 + gs); }
+  for (let y = Math.floor((p.y - VH / 2) / gs) * gs; y < p.y + VH / 2 + gs; y += gs){ ctx.moveTo(p.x - VW / 2 - gs, y); ctx.lineTo(p.x + VW / 2 + gs, y); }
   ctx.stroke();
   ctx.fillStyle = `hsla(${hue},90%,70%,.5)`;
-  for (let x = Math.floor((p.x - W / 2) / gs) * gs; x < p.x + W / 2 + gs; x += gs)
-    for (let y = Math.floor((p.y - H / 2) / gs) * gs; y < p.y + H / 2 + gs; y += gs) ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+  for (let x = Math.floor((p.x - VW / 2) / gs) * gs; x < p.x + VW / 2 + gs; x += gs)
+    for (let y = Math.floor((p.y - VH / 2) / gs) * gs; y < p.y + VH / 2 + gs; y += gs) ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
 
   // portal
   if (G.portal){
@@ -637,7 +685,7 @@ function draw(){
   // Reality shift screen effects
   if (G.shift){
     if (G.shift.id === 'blackout'){
-      const g = ctx.createRadialGradient(W / 2, H / 2, 70, W / 2, H / 2, 260);
+      const g = ctx.createRadialGradient(W / 2, H / 2, 70 * Z, W / 2, H / 2, 260 * Z);
       g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.97)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     } else {
       ctx.fillStyle = 'rgba(255,0,255,.05)'; ctx.fillRect(0, 0, W, H);
@@ -671,12 +719,21 @@ function drawHud(){
   if (!G.portal){ ctx.font = '12px system-ui'; ctx.fillStyle = '#9a9ad0'; ctx.fillText('portal opens at ' + fmt(EXTRACT_AT), W / 2, 48); }
   // arrow to portal
   if (G.portal && dist(G.portal, p) > 120){
-    const a = Math.atan2(G.portal.y - p.y, G.portal.x - p.x), ax = W / 2 + Math.cos(a) * 90, ay = H / 2 + Math.sin(a) * 90;
+    const a = Math.atan2(G.portal.y - p.y, G.portal.x - p.x), ax = W / 2 + Math.cos(a) * 90 * Z, ay = H / 2 + Math.sin(a) * 90 * Z;
     ctx.fillStyle = '#4f8'; poly(ax, ay, 12, 3, a); ctx.fill();
+  }
+  // floating touch joystick
+  if (touch.on){
+    const dx = touch.x - touch.sx, dy = touch.y - touch.sy, m = Math.hypot(dx, dy), k = m > 55 ? 55 / m : 1;
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(120,255,255,.35)'; ctx.fillStyle = 'rgba(120,255,255,.06)';
+    ctx.beginPath(); ctx.arc(touch.sx, touch.sy, 55, 0, 6.283); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(120,255,255,.45)'; ctx.beginPath(); ctx.arc(touch.sx + dx * k, touch.sy + dy * k, 22, 0, 6.283); ctx.fill();
   }
   // banner
   if (G.bannerT > 0 && G.banner){
-    ctx.globalAlpha = Math.min(1, G.bannerT); ctx.fillStyle = G.banner.col; ctx.font = 'bold 24px system-ui';
+    ctx.globalAlpha = Math.min(1, G.bannerT); ctx.fillStyle = G.banner.col;
+    let fs = 24; ctx.font = 'bold 24px system-ui';
+    while (fs > 11 && ctx.measureText(G.banner.text).width > W - 24){ fs--; ctx.font = 'bold ' + fs + 'px system-ui'; }
     ctx.fillText(G.banner.text, W / 2, 110); ctx.globalAlpha = 1;
   }
 }
