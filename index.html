@@ -48,6 +48,7 @@
   .shop{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;max-width:720px;width:100%;margin:10px 0}
   input{background:#0d0d20;color:#e8e8ff;border:1px solid #5a5aa8;border-radius:6px;padding:8px;font-size:16px;width:150px;text-align:center}
   input.bad{border-color:#f44}
+  button.sel{border-color:#4ff;background:#1c3b4a;box-shadow:0 0 8px rgba(80,255,255,.35)}
   .lbrow{display:flex;gap:8px;justify-content:space-between;padding:6px 10px;border-bottom:1px solid #22224a;text-align:left;font-size:14px}
   .lbrow.me{background:#2a2a1a;color:#fc4;font-weight:bold}
   .lbrow span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -66,9 +67,11 @@
   <div>Banked shards: <b id="bank">0</b> &nbsp;|&nbsp; Best extraction: <b id="best">0</b></div>
   <div id="dailyBox" class="dbox"></div>
   <div class="shop" id="shop"></div>
+  <div id="diffRow"></div>
+  <div id="diffDesc" class="sub" style="margin:2px 0 10px;font-size:13px"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
   <div><button id="optMusic">Music: On</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
-  <div class="keys" style="opacity:.35;margin-top:6px">build v8 &middot; bosses + menu fix</div>
+  <div class="keys" style="opacity:.35;margin-top:6px">build v9 &middot; difficulty levels</div>
   <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
@@ -338,6 +341,14 @@ const SHIFTS = [
   { id: 'lowg', name: 'LOW GRAVITY', desc: 'You glide - move speed +40%' },
 ];
 
+// ---------- Difficulty (normal runs only; the daily is always Normal so scores stay comparable) ----------
+const DIFFS = {
+  easy:      { name: 'Easy',      hp: .75, dmg: .7,  spawn: .8,  spd: 1,   php: 1.3, shards: .75, desc: 'Enemies have 25% less HP, hit 30% softer and spawn 20% slower. You get +30% HP. Banked shards x0.75.' },
+  normal:    { name: 'Normal',    hp: 1,   dmg: 1,   spawn: 1,   spd: 1,   php: 1,   shards: 1,   desc: 'The intended experience.' },
+  hard:      { name: 'Hard',      hp: 1.35,dmg: 1.3, spawn: 1.25,spd: 1.1, php: 1,   shards: 1.5, desc: 'Tougher, faster, more numerous enemies. Banked shards x1.5.' },
+  nightmare: { name: 'Nightmare', hp: 1.9, dmg: 1.7, spawn: 1.5, spd: 1.2, php: .8,  shards: 2.5, desc: 'Brutal. Enemies +90% HP, +70% damage, 50% more of them, and you have 20% less HP. Banked shards x2.5.' },
+};
+
 // ---------- Daily challenge ----------
 const DMODS = [
   { id: 'glass', name: 'Glass World',  desc: 'Half HP, +50% damage',                  apply: (p) => { p.maxHp *= .5; p.hp = p.maxHp; p.dmg *= 1.5; } },
@@ -376,6 +387,7 @@ const EXTRACT_HOLD = 3;   // seconds to stand in it
 
 function newGame(daily){
   const cfg = daily ? dailyCfg(dayKey()) : null;
+  const dk = daily ? 'normal' : (DIFFS[settings.diff] ? settings.diff : 'normal'), D = DIFFS[dk];
   RNG = cfg ? mulberry32(cfg.seed) : Math.random;
   const ml = id => cfg ? 0 : mlv(id);   // daily runs ignore permanent upgrades, so everyone is equal
   const p = {
@@ -388,12 +400,12 @@ function newGame(daily){
     xp: 0, lvl: 1, next: 5, cd: 0, novaCd: 4, orbAng: 0, inv: 0, comboCap: 3, failsafe: false,
     chain: 0, chainCd: 2, chainJ: 0, chainDmg: 1, missile: 0, missCd: 2, missBonus: 0, mine: 0, mineCd: 3, mineRad: 1, mineDmg: 1, drone: 0, droneBonus: 0, droneRate: 1, droneCd: 0, droneAng: 0,
   };
-  p.hp = p.maxHp;
+  p.maxHp = Math.round(p.maxHp * D.php); p.hp = p.maxHp;
   G = {
     p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
     spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
-    enemySpd: 1, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
-    portal: null, daily: cfg, spawnMul: 1, hpMul: 1, extractAt: EXTRACT_AT, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], groups: {}, miniIdx: 0,
+    enemySpd: D.spd, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
+    portal: null, daily: cfg, diff: dk, diffName: daily ? 'Daily' : D.name, shardMul: D.shards, dmgMul: D.dmg, spawnMul: D.spawn, hpMul: D.hp, extractAt: EXTRACT_AT, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], groups: {}, miniIdx: 0,
   };
   { const bp = ['bossFork', 'bossSent', 'bossCharge']; G.miniTypes = [bp.splice(Math.floor(R() * 3), 1)[0], bp.splice(Math.floor(R() * 2), 1)[0]]; }
   if (cfg){
@@ -422,7 +434,7 @@ function spawnEnemy(type, angle){
   const en = {
     type, x: p.x + Math.cos(ang) * d, y: p.y + Math.sin(ang) * d,
     r: t.r, hp: t.hp * scale * weak * G.hpMul, maxHp: t.hp * scale * weak * G.hpMul,
-    spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200), flash: 0, wob: rnd(0, 6.28), flank: type === 'runner' || R() < .3,
+    spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200) * G.dmgMul, flash: 0, wob: rnd(0, 6.28), flank: type === 'runner' || R() < .3,
   };
   G.enemies.push(en); return en;
 }
@@ -792,7 +804,7 @@ function levelUp(free){
 // ---------- End of run ----------
 function endRun(extracted){
   if (G.over) return; G.over = true; musicStop();
-  const banked = extracted ? G.shards : Math.floor(G.shards / 2);
+  const banked = Math.floor((extracted ? G.shards : Math.floor(G.shards / 2)) * G.shardMul);
   sfx(extracted ? 'win' : 'hurt');
   let bonus = 0, dtxt = '';
   if (G.daily){
@@ -820,7 +832,7 @@ function endRun(extracted){
   $('endTitle').textContent = extracted ? 'EXTRACTED!' : 'REALITY COLLAPSED';
   $('endTitle').style.color = extracted ? '#4f8' : '#f55';
   $('endText').innerHTML = `Time ${fmt(G.t)} &middot; Level ${G.p.lvl} &middot; Kills ${G.kills}<br>` +
-    `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}` + dtxt;
+    `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}` + (G.shardMul !== 1 ? ` &middot; ${G.diffName} bonus x${G.shardMul}` : '') + dtxt;
   hb.style.display = 'none'; $('end').classList.add('show');
 }
 const hb = $('hb');
@@ -828,6 +840,16 @@ function updateOpts(){ $('optMusic').textContent = 'Music: ' + (settings.music ?
 $('optMusic').onclick = () => { settings.music = !settings.music; persist(); updateOpts(); };
 $('optGfx').onclick = () => { LOWGFX = !LOWGFX; settings.low = LOWGFX; persist(); resize(); updateOpts(); };
 updateOpts();
+function renderDiff(){
+  const row = $('diffRow'); row.innerHTML = '';
+  Object.keys(DIFFS).forEach(k => {
+    const b = document.createElement('button'); b.textContent = DIFFS[k].name; if ((settings.diff || 'normal') === k) b.className = 'sel';
+    b.onclick = () => { settings.diff = k; persist(); renderDiff(); };
+    row.appendChild(b);
+  });
+  $('diffDesc').textContent = DIFFS[settings.diff || 'normal'].desc + '  (Daily challenge always uses Normal.)';
+}
+renderDiff();
 $('lbToday').onclick = () => showBoard(dayKey()); $('lbYest').onclick = () => showBoard(dayKey(-1)); $('lbClose').onclick = () => $('lb').classList.remove('show');
 $('share').onclick = () => { const txt = G ? G.share : lastShare; const done = () => { $('share').textContent = 'Copied!'; }; try { navigator.clipboard.writeText(txt).then(done, () => { if (navigator.share) navigator.share({ text: txt }); }); } catch (_) { if (navigator.share) navigator.share({ text: txt }); } };
 let lastShare = '';
@@ -990,7 +1012,7 @@ function drawHud(){
       ctx.fillStyle = '#300'; ctx.fillRect(W / 2 - 150, H - 40, 300, 12); ctx.fillStyle = k === 'g' ? '#f0f' : '#f84'; ctx.fillRect(W / 2 - 150, H - 40, 300 * Math.max(0, Math.min(1, hp / gr.total)), 12);
       ctx.fillStyle = '#fff'; ctx.font = '12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(gr.name, W / 2, H - 46);
     } }
-  ctx.textAlign = 'left'; ctx.fillStyle = '#667'; ctx.font = '11px system-ui'; ctx.fillText('M = mute', 16, H - 12);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#667'; ctx.font = '11px system-ui'; ctx.fillText(G.diffName + '  |  M = mute', 16, H - 12);
   // timer
   ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui'; ctx.fillStyle = '#fff';
   ctx.fillText(G.portal ? (G.boss ? 'KILL THE ' + (G.groups.g ? G.groups.g.name : 'GUARDIAN') : 'EXTRACT NOW') : fmt(G.t), W / 2, 32);

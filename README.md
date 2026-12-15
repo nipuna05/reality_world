@@ -64,6 +64,9 @@ Players choose a nickname (3-16 letters, digits, space, `_ . -`); no accounts or
 - **Mini-bosses** appear at 1:15 and 2:30 (two different types per run, seeded in daily runs) and drop a bonus chest. The portal guardian is now a random one of 4 bosses, and you must defeat all of its pieces before you can extract.
 - Menu layout fixes for the daily box and narrow screens.
 
+## v9: Difficulty levels
+Easy, Normal, Hard and Nightmare (menu selector, saved). They scale enemy HP, damage, spawn rate and speed, your HP, and a banked-shard multiplier (x0.75 / x1 / x1.5 / x2.5). The daily challenge is always Normal, so daily scores and the online leaderboard stay comparable.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
 - More enemy types, balance tuning from playtests
