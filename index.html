@@ -51,6 +51,7 @@
   .card:disabled{opacity:.65;cursor:not-allowed;color:#9a9ac0}
   .card:disabled:hover{transform:none;border-color:#5a5aa8;background:#1b1b33}
   .card.afford{border-color:#4f8;box-shadow:0 0 10px rgba(80,255,140,.3)}
+  button.lock{opacity:.6;border-style:dashed}
   button.sel{border-color:#4ff;background:#1c3b4a;box-shadow:0 0 8px rgba(80,255,255,.35)}
   .lbrow{display:flex;gap:8px;justify-content:space-between;padding:6px 10px;border-bottom:1px solid #22224a;text-align:left;font-size:14px}
   .lbrow.me{background:#2a2a1a;color:#fc4;font-weight:bold}
@@ -71,11 +72,15 @@
   <div id="dailyBox" class="dbox"></div>
   <div class="sub" style="margin:6px 0 0"><b>PERMANENT UPGRADES</b> - spend your banked shards (not used in the daily challenge)</div>
   <div class="shop" id="shop"></div>
+  <div class="sub" style="margin:6px 0 2px"><b>CHARACTER</b> <span style="opacity:.7">(normal runs; daily always uses the Drifter)</span></div>
+  <div id="clsRow"></div>
+  <div id="clsDesc" class="sub" style="margin:2px 0 10px;font-size:13px;max-width:560px"></div>
+  <div class="sub" style="margin:0 0 2px"><b>DIFFICULTY</b></div>
   <div id="diffRow"></div>
   <div id="diffDesc" class="sub" style="margin:2px 0 10px;font-size:13px"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
   <div><button id="optMusic">Music: On</button><button id="achBtn">Achievements</button><button id="howBtn">How to Play</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
-  <div class="keys" style="opacity:.35;margin-top:6px">build v12 &middot; weapons + achievements</div>
+  <div class="keys" style="opacity:.35;margin-top:6px">build v13 &middot; character classes</div>
   <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
@@ -148,7 +153,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // ---------- Save / meta progression ----------
 const SAVE_KEY = 'reality_world_save_v1';
-const save = Object.assign({ shards: 0, best: 0, meta: {}, daily: {}, ach: {} }, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
+const save = Object.assign({ shards: 0, best: 0, meta: {}, daily: {}, ach: {}, classes: { drifter: 1 } }, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
 const persist = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
 
 const META = [
@@ -296,6 +301,7 @@ function renderAch(){
   });
 }
 function renderMenu(){
+  renderCls();
   $('achBtn').textContent = 'Achievements ' + ACH.filter(a => save.ach[a.id]).length + '/' + ACH.length;
   if (LB_ON && save.pending && save.pending.p_day === dayKey()) lbSubmit(save.pending).then(() => { save.pending = null; persist(); }).catch(() => {});
   else if (save.pending) { save.pending = null; persist(); }
@@ -416,6 +422,20 @@ const DIFFS = {
   nightmare: { name: 'Nightmare', hp: 1.9, dmg: 1.7, spawn: 1.5, spd: 1.2, php: .8,  shards: 2.5, desc: 'Brutal. Enemies +90% HP, +70% damage, 50% more of them, and you have 20% less HP. Banked shards x2.5.' },
 };
 
+// ---------- Character classes (daily challenge always uses the Drifter so it stays fair) ----------
+const CLASSES = {
+  drifter: { name: 'Drifter', cost: 0,   start: null,     desc: 'Balanced all-rounder. No starting weapon, no weaknesses.',
+             apply: p => {} },
+  bulwark: { name: 'Bulwark', cost: 100, start: 'shield', desc: 'Tank. +40% HP, starts with a Firewall shield. -10% speed, -10% damage.',
+             apply: p => { p.maxHp *= 1.4; p.spd *= .92; p.dmg *= .9; } },
+  sniper:  { name: 'Sniper',  cost: 150, start: 'beam',   desc: 'Glass cannon. +35% damage, projectiles pierce, starts with Prism Beam. -25% HP, -15% fire rate.',
+             apply: p => { p.maxHp *= .75; p.dmg *= 1.35; p.rate *= .85; p.pierce++; } },
+  trapper: { name: 'Trapper', cost: 150, start: 'mine',   desc: 'Area control. Starts with Proximity Mines (+15% damage), +25% pickup range. -10% HP.',
+             apply: p => { p.maxHp *= .9; p.mag *= 1.25; p.mineDmg *= 1.15; } },
+  hacker:  { name: 'Hacker',  cost: 200, start: 'chain',  desc: 'Fast learner. Starts with Arc Lightning (+10% damage), +20% XP gain. -15% HP.',
+             apply: p => { p.maxHp *= .85; p.xpMul *= 1.2; p.chainDmg *= 1.1; } },
+};
+
 // ---------- Daily challenge ----------
 const DMODS = [
   { id: 'glass', name: 'Glass World',  desc: 'Half HP, +50% damage',                  apply: (p) => { p.maxHp *= .5; p.hp = p.maxHp; p.dmg *= 1.5; } },
@@ -455,6 +475,7 @@ const EXTRACT_HOLD = 3;   // seconds to stand in it
 function newGame(daily){
   const cfg = daily ? dailyCfg(dayKey()) : null;
   const dk = daily ? 'normal' : (DIFFS[settings.diff] ? settings.diff : 'normal'), D = DIFFS[dk];
+  const ck = daily ? 'drifter' : (CLASSES[settings.cls] && save.classes[settings.cls] ? settings.cls : 'drifter'), C = CLASSES[ck];
   RNG = cfg ? mulberry32(cfg.seed) : Math.random;
   const ml = id => cfg ? 0 : mlv(id);   // daily runs ignore permanent upgrades, so everyone is equal
   const p = {
@@ -468,14 +489,19 @@ function newGame(daily){
     chain: 0, chainCd: 2, chainJ: 0, chainDmg: 1, missile: 0, missCd: 2, missBonus: 0, mine: 0, mineCd: 3, mineRad: 1, mineDmg: 1, drone: 0, droneBonus: 0, droneRate: 1, droneCd: 0, droneAng: 0,
     beam: 0, beamCd: 2, beamW: 1, beamRate: 1, beamDmg: 1, well: 0, wellCd: 3, wellDur: 3, wellDmg: 1, shieldLv: 0, shield: 0, shieldBonus: 0, shieldCd: 8, shieldRate: 1,
   };
+  C.apply(p);
   p.maxHp = Math.round(p.maxHp * D.php); p.hp = p.maxHp;
   G = {
     p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
     spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
     enemySpd: D.spd, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
-    portal: null, daily: cfg, diff: dk, diffName: daily ? 'Daily' : D.name, shardMul: D.shards, dmgMul: D.dmg, spawnMul: D.spawn, hpMul: D.hp, extractAt: EXTRACT_AT, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], holes: [], groups: {}, miniIdx: 0, groupsDone: 0, minisDone: 0,
+    portal: null, daily: cfg, diff: dk, diffName: daily ? 'Daily' : D.name, clsName: C.name, shardMul: D.shards, dmgMul: D.dmg, spawnMul: D.spawn, hpMul: D.hp, extractAt: EXTRACT_AT, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], holes: [], groups: {}, miniIdx: 0, groupsDone: 0, minisDone: 0,
   };
   { const bp = ['bossFork', 'bossSent', 'bossCharge']; G.miniTypes = [bp.splice(Math.floor(R() * 3), 1)[0], bp.splice(Math.floor(R() * 2), 1)[0]]; }
+  if (!cfg && C.start){
+    const sc = CARDS.find(c => c.id === C.start); sc.apply(p); G.taken[sc.id] = 1;
+    say('Class: ' + C.name + ' - starts with ' + sc.name, '#4ff');
+  }
   if (cfg){
     cfg.mods.forEach(m => m.apply(p, G));
     const sc = CARDS.find(c => c.id === cfg.start); sc.apply(p); G.taken[sc.id] = 1;
@@ -1033,13 +1059,32 @@ function renderDiff(){
   $('diffDesc').textContent = DIFFS[settings.diff || 'normal'].desc + '  (Daily challenge always uses Normal.)';
 }
 renderDiff();
+let clsPreview = null;
+function renderCls(){
+  const row = $('clsRow'); row.innerHTML = ''; const cur = save.classes[settings.cls] ? settings.cls : 'drifter';
+  Object.keys(CLASSES).forEach(k => {
+    const c = CLASSES[k], owned = !!save.classes[k], b = document.createElement('button');
+    b.textContent = owned ? c.name : c.name + ' (' + c.cost + ')';
+    b.className = (owned && cur === k ? 'sel ' : '') + (owned ? '' : 'lock');
+    b.onclick = () => {
+      if (owned){ settings.cls = k; clsPreview = null; persist(); }
+      else if (clsPreview === k && save.shards >= c.cost){ save.shards -= c.cost; save.classes[k] = 1; settings.cls = k; clsPreview = null; persist(); renderMenu(); }
+      else clsPreview = k;
+      renderCls();
+    };
+    row.appendChild(b);
+  });
+  const shown = clsPreview || cur, c = CLASSES[shown];
+  $('clsDesc').textContent = c.desc + (save.classes[shown] ? '' : save.shards >= c.cost ? '  LOCKED - click again to unlock for ' + c.cost + ' shards (you have ' + save.shards + ').' : '  LOCKED - costs ' + c.cost + ' banked shards (you have ' + save.shards + ').');
+}
+renderCls();
 
 // ---------- Tutorial ----------
 const HOW = [
   { t: '1/4  Move and fight', h: 'Drag anywhere on the screen (or use <b>WASD / arrow keys</b>) to move. Your weapon fires <b>automatically</b> at the nearest enemy, so your job is to <b>stay alive and keep moving</b>.<br><br>Enemies hurt you on contact. Killing them drops <b style="color:#4ff">cyan XP gems</b> and <b style="color:#fc4">gold shards</b> (loot). Walk over them to collect.' },
   { t: '2/4  Level up with cards', h: 'Fill the XP bar to level up, then pick <b>1 of 3 cards</b>: new weapons (lightning, missiles, mines, drones), stat boosts, and risky <b style="color:#f4f">GLITCH</b> cards that are powerful but have a drawback.<br><br>Own two matching cards and a <b style="color:#fc4">SYNERGY</b> bonus fires. Cards that would complete one are flagged for you.' },
   { t: '3/4  Loot and extraction', h: 'Gold shards are your <b>loot</b>, but it is only safe once <b>banked</b>.<br><br>At <b>4:00</b> a portal opens, guarded by a boss. Kill the boss, then stand in the <b style="color:#4f8">green ring for 3 seconds</b> to <b>extract: bank 100%</b>. If you die, you bank only <b>50%</b>.<br><br>Banked shards buy permanent upgrades in the menu.' },
-  { t: '4/4  Chaos and challenges', h: 'Chain kills to build a <b style="color:#f4f">combo</b> that boosts loot. Every ~55 s a <b>Reality Shift</b> bends the rules (mirrored controls, blackout...). Mini-bosses appear at 1:15 and 2:30 and drop a bonus chest.<br><br>The <b style="color:#fc4">Daily Challenge</b> is the same for everyone and has an online leaderboard. Choose a difficulty in the menu. Good luck!' },
+  { t: '4/4  Chaos and challenges', h: 'Chain kills to build a <b style="color:#f4f">combo</b> that boosts loot. Every ~55 s a <b>Reality Shift</b> bends the rules (mirrored controls, blackout...). Mini-bosses appear at 1:15 and 2:30 and drop a bonus chest.<br><br>The <b style="color:#fc4">Daily Challenge</b> is the same for everyone and has an online leaderboard. Choose a character and difficulty in the menu. Good luck!' },
 ];
 let hi = 0;
 function renderHow(){
@@ -1251,7 +1296,7 @@ function drawHud(){
       ctx.fillStyle = '#300'; ctx.fillRect(W / 2 - 150, H - 40, 300, 12); ctx.fillStyle = k === 'g' ? '#f0f' : '#f84'; ctx.fillRect(W / 2 - 150, H - 40, 300 * Math.max(0, Math.min(1, hp / gr.total)), 12);
       ctx.fillStyle = '#fff'; ctx.font = '12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(gr.name, W / 2, H - 46);
     } }
-  ctx.textAlign = 'left'; ctx.fillStyle = '#667'; ctx.font = '11px system-ui'; ctx.fillText(G.diffName + '  |  M = mute', 16, H - 12);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#667'; ctx.font = '11px system-ui'; ctx.fillText(G.clsName + '  |  ' + G.diffName + '  |  M = mute', 16, H - 12);
   // timer
   ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui'; ctx.fillStyle = '#fff';
   ctx.fillText(G.portal ? (G.boss ? 'KILL THE ' + (G.groups.g ? G.groups.g.name : 'GUARDIAN') : 'EXTRACT NOW') : fmt(G.t), W / 2, 32);

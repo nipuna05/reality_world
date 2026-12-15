@@ -91,9 +91,20 @@ Each type gets a one-time hint the first time it spawns.
 - **6 new synergies** (19 total): Prism, Overcharge, Supernova, Singularity, Bulwark, Aegis Blades.
 - **12 achievements** that pay shard rewards (Made it out, Boss slayer, Combo master, Arsenal, Nightmare fuel, ...). Progress is saved; see the Achievements button in the menu, and unlocks are listed on the end screen.
 
+## v13: Character classes
+Pick a character in the menu (normal runs only; the daily challenge always uses the Drifter so scores stay fair). Locked classes are bought once with banked shards: click a locked class to preview it, click again to unlock.
+
+| Class | Cost | Start weapon | Trade-off |
+|---|---|---|---|
+| Drifter | free | none | balanced |
+| Bulwark | 100 | Firewall shield | +40% HP; -10% speed, -10% damage |
+| Sniper | 150 | Prism Beam | +35% damage, piercing shots; -25% HP, -15% fire rate |
+| Trapper | 150 | Proximity Mines | +25% pickup range, +15% mine damage; -10% HP |
+| Hacker | 200 | Arc Lightning | +20% XP, +10% lightning damage; -15% HP |
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
-- Balance tuning from playtests, character classes with different starting loadouts
+- Balance tuning from playtests, boss rush mode, class-specific cards
 
 ## Sources
 - [From Tarkov to Arc Raiders: extraction shooters](https://www.thestar.com.my/tech/tech-news/2026/04/06/from-tarkov-to-arc-raiders-the-evolving-landscape-of-extraction-shooters)
