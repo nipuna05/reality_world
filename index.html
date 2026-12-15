@@ -74,8 +74,8 @@
   <div id="diffRow"></div>
   <div id="diffDesc" class="sub" style="margin:2px 0 10px;font-size:13px"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
-  <div><button id="optMusic">Music: On</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
-  <div class="keys" style="opacity:.35;margin-top:6px">build v9 &middot; difficulty levels</div>
+  <div><button id="optMusic">Music: On</button><button id="howBtn">How to Play</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
+  <div class="keys" style="opacity:.35;margin-top:6px">build v10 &middot; tutorial</div>
   <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
@@ -92,8 +92,16 @@
   <button id="lbClose">Close</button>
 </div>
 
+<div id="howto" class="ov" style="z-index:5;background:rgba(5,5,12,.97)">
+  <h2 id="htTitle"></h2>
+  <div id="htBody" style="max-width:480px;line-height:1.6;text-align:left;background:#15152b;border:2px solid #4ff;border-radius:12px;padding:16px 20px;margin-bottom:10px"></div>
+  <div id="htDots" style="letter-spacing:6px;opacity:.7;margin-bottom:8px"></div>
+  <div><button id="htBack">Back</button><button id="htNext" style="border-color:#4ff">Next</button><button id="htSkip">Skip</button></div>
+</div>
+
 <div id="levelup" class="ov">
   <h2>Choose a card</h2>
+  <p class="sub" style="margin:0 0 10px">Pick one. Cards tagged <b style="color:#fc4">SYNERGY</b> complete a bonus pair with a card you already own. <b style="color:#f4f">GLITCH</b> cards are powerful but have a drawback.</p>
   <div class="cards" id="cards"></div>
 </div>
 
@@ -505,7 +513,7 @@ function spawnLogic(dt){
   }
   if (!G.portal && !G.groups.m && G.miniIdx < 2 && G.t >= [75, 150][G.miniIdx]){
     const ty = G.miniTypes[G.miniIdx++]; spawnBoss(ty, 'm', .55);
-    say('WARNING: ' + TYPES[ty].name + ' approaches!', '#f84'); sfx('boss');
+    say('WARNING: ' + TYPES[ty].name + ' approaches!', '#f84'); sfx('boss'); tip('mini', 'Mini-boss! Defeat it for a bonus chest and a free card pick.');
   }
   G.eliteT -= dt;
   if (G.eliteT <= 0){ G.eliteT = 60; spawnEnemy('elite'); say('An ELITE glitch approaches!', '#f33'); }
@@ -543,7 +551,7 @@ function killEnemy(e){
     }
     G.shake = Math.max(G.shake, 6); burst(e.x, e.y, '#fa4', 14);
   }
-  G.combo++; G.comboT = 2; sfx('kill');
+  G.combo++; G.comboT = 2; sfx('kill'); if (G.combo >= 10) tip('combo', 'Combo! Chain kills quickly to raise your loot multiplier. It resets after 2 seconds without a kill.');
 }
 
 // ---------- Update ----------
@@ -551,6 +559,9 @@ function update(dt){
   const p = G.p;
   G.t += dt;
   if (G.bannerT > 0) G.bannerT -= dt;
+  if (G.tip) G.tip.t -= dt;
+  if (G.t > 1.5) tip('move', 'Move with WASD / arrows or by dragging. Your weapon fires automatically - just keep moving and stay alive.');
+  if (G.p.hp < G.p.maxHp * .3) tip('hp', 'Low HP! Keep moving away from enemies. Dying still banks half your loot, and Backup Drive / Self Repair cards help.');
   if (G.comboT > 0){ G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   G.shake = Math.max(0, G.shake - dt * 20);
 
@@ -558,7 +569,7 @@ function update(dt){
   if (G.shift){ G.shiftT -= dt; if (G.shiftT <= 0){ G.shift = null; say('Reality stabilises...', '#8f8'); } }
   else if (G.t >= G.nextShift && !G.portal){
     G.shift = pick(SHIFTS); G.shiftT = 20; G.nextShift = G.t + 55;
-    say(G.shift.name + ' - ' + G.shift.desc, '#f4f'); sfx('shift');
+    say(G.shift.name + ' - ' + G.shift.desc, '#f4f'); sfx('shift'); tip('shift', 'Reality Shift! The rules bend for 20 seconds, then reality stabilises.');
   }
 
   // movement
@@ -726,12 +737,12 @@ function update(dt){
   for (const g of G.gems){
     const d = dist(g, p);
     if (d < p.mag){ const a = Math.atan2(p.y - g.y, p.x - g.x); g.x += Math.cos(a) * 380 * dt; g.y += Math.sin(a) * 380 * dt; }
-    if (d < p.r + 6){ sfx('gem'); g.got = true; p.xp += g.v * p.xpMul; if (p.xp >= p.next) levelUp(); }
+    if (d < p.r + 6){ sfx('gem'); tip('gem', 'Cyan gems are XP. Fill the bar to level up and choose a card.'); g.got = true; p.xp += g.v * p.xpMul; if (p.xp >= p.next) levelUp(); }
   }
   for (const l of G.loot){
     const d = dist(l, p);
     if (d < p.mag * .8){ const a = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(a) * 340 * dt; l.y += Math.sin(a) * 340 * dt; }
-    if (d < p.r + 7){ l.got = true; G.shards += l.v; sfx('loot'); }
+    if (d < p.r + 7){ l.got = true; G.shards += l.v; sfx('loot'); tip('loot', 'Gold shards are loot. Extract at the portal to bank 100% of them - if you die, only 50% is banked.'); }
   }
   for (const c of G.chests){
     if (dist(c, p) < p.r + 16){ c.got = true; openChest(); }
@@ -742,7 +753,7 @@ function update(dt){
     const a = rnd(0, 6.28);
     G.portal = { x: p.x + Math.cos(a) * 700, y: p.y + Math.sin(a) * 700, r: 60 };
     const gt = pick(['boss', 'bossFork', 'bossSent', 'bossCharge']);
-    say('EXTRACTION PORTAL OPEN - ' + TYPES[gt].name + ' guards it!', '#4f8'); sfx('boss');
+    say('EXTRACTION PORTAL OPEN - ' + TYPES[gt].name + ' guards it!', '#4f8'); sfx('boss'); tip('portal', 'Kill the guardian, then stand inside the green ring for 3 seconds to extract and bank 100% of your loot.');
     const b = spawnBoss(gt, 'g', 1); b.x = G.portal.x + 150; b.y = G.portal.y; G.groups.g.x = b.x; G.groups.g.y = b.y; G.boss = b;
   }
   if (G.portal){
@@ -776,7 +787,7 @@ function update(dt){
 
 function openChest(){
   const bonus = Math.ceil(rnd(8, 18) * G.p.luck);
-  G.shards += bonus; say('Chest! +' + bonus + ' shards', '#fc4');
+  G.shards += bonus; say('Chest! +' + bonus + ' shards', '#fc4'); tip('chest', 'Chests give bonus shards and a free card pick.');
   levelUp(true);
 }
 
@@ -855,6 +866,33 @@ function renderDiff(){
   $('diffDesc').textContent = DIFFS[settings.diff || 'normal'].desc + '  (Daily challenge always uses Normal.)';
 }
 renderDiff();
+
+// ---------- Tutorial ----------
+const HOW = [
+  { t: '1/4  Move and fight', h: 'Drag anywhere on the screen (or use <b>WASD / arrow keys</b>) to move. Your weapon fires <b>automatically</b> at the nearest enemy, so your job is to <b>stay alive and keep moving</b>.<br><br>Enemies hurt you on contact. Killing them drops <b style="color:#4ff">cyan XP gems</b> and <b style="color:#fc4">gold shards</b> (loot). Walk over them to collect.' },
+  { t: '2/4  Level up with cards', h: 'Fill the XP bar to level up, then pick <b>1 of 3 cards</b>: new weapons (lightning, missiles, mines, drones), stat boosts, and risky <b style="color:#f4f">GLITCH</b> cards that are powerful but have a drawback.<br><br>Own two matching cards and a <b style="color:#fc4">SYNERGY</b> bonus fires. Cards that would complete one are flagged for you.' },
+  { t: '3/4  Loot and extraction', h: 'Gold shards are your <b>loot</b>, but it is only safe once <b>banked</b>.<br><br>At <b>4:00</b> a portal opens, guarded by a boss. Kill the boss, then stand in the <b style="color:#4f8">green ring for 3 seconds</b> to <b>extract: bank 100%</b>. If you die, you bank only <b>50%</b>.<br><br>Banked shards buy permanent upgrades in the menu.' },
+  { t: '4/4  Chaos and challenges', h: 'Chain kills to build a <b style="color:#f4f">combo</b> that boosts loot. Every ~55 s a <b>Reality Shift</b> bends the rules (mirrored controls, blackout...). Mini-bosses appear at 1:15 and 2:30 and drop a bonus chest.<br><br>The <b style="color:#fc4">Daily Challenge</b> is the same for everyone and has an online leaderboard. Choose a difficulty in the menu. Good luck!' },
+];
+let hi = 0;
+function renderHow(){
+  $('htTitle').textContent = HOW[hi].t; $('htBody').innerHTML = HOW[hi].h;
+  $('htDots').textContent = HOW.map((_, i) => i === hi ? '\u25CF' : '\u25CB').join(' ');
+  $('htBack').style.visibility = hi ? 'visible' : 'hidden'; $('htNext').textContent = hi === HOW.length - 1 ? 'Got it!' : 'Next';
+}
+function openHow(){ hi = 0; renderHow(); $('howto').classList.add('show'); }
+function closeHow(){ $('howto').classList.remove('show'); save.seenHowTo = 1; persist(); }
+$('htNext').onclick = () => { if (hi < HOW.length - 1){ hi++; renderHow(); } else closeHow(); };
+$('htBack').onclick = () => { if (hi > 0){ hi--; renderHow(); } };
+$('htSkip').onclick = closeHow;
+$('howBtn').onclick = () => { save.tips = {}; persist(); openHow(); };   // reopening also re-enables the one-time in-game hints
+if (!save.seenHowTo) openHow();
+
+// one-time contextual hints during play
+function tip(id, text){
+  if (!G || (save.tips && save.tips[id]) || (G.tip && G.tip.t > 0)) return;   // already seen, or another hint is showing: retry later
+  save.tips = save.tips || {}; save.tips[id] = 1; persist(); G.tip = { text, t: 7 };
+}
 $('lbToday').onclick = () => showBoard(dayKey()); $('lbYest').onclick = () => showBoard(dayKey(-1)); $('lbClose').onclick = () => $('lb').classList.remove('show');
 $('share').onclick = () => { const txt = G ? G.share : lastShare; const done = () => { $('share').textContent = 'Copied!'; }; try { navigator.clipboard.writeText(txt).then(done, () => { if (navigator.share) navigator.share({ text: txt }); }); } catch (_) { if (navigator.share) navigator.share({ text: txt }); } };
 let lastShare = '';
@@ -1035,6 +1073,16 @@ function drawHud(){
     ctx.beginPath(); ctx.arc(touch.sx, touch.sy, 55, 0, 6.283); ctx.fill(); ctx.stroke();
     ctx.fillStyle = 'rgba(120,255,255,.45)'; ctx.beginPath(); ctx.arc(touch.sx + dx * k, touch.sy + dy * k, 22, 0, 6.283); ctx.fill();
   }
+  if (G.tip && G.tip.t > 0){
+    ctx.font = '14px system-ui'; ctx.textAlign = 'center';
+    const maxW = Math.min(W - 40, 460), lines = []; let cur = '';
+    for (const w of G.tip.text.split(' ')){ const t2 = cur ? cur + ' ' + w : w; if (ctx.measureText(t2).width > maxW && cur){ lines.push(cur); cur = w; } else cur = t2; }
+    lines.push(cur);
+    const bh = lines.length * 19 + 14, by = H - 78 - bh;
+    ctx.globalAlpha = Math.min(1, G.tip.t); ctx.fillStyle = 'rgba(10,10,30,.88)'; ctx.fillRect(W / 2 - maxW / 2 - 10, by, maxW + 20, bh);
+    ctx.strokeStyle = '#4ff'; ctx.lineWidth = 1; ctx.strokeRect(W / 2 - maxW / 2 - 10, by, maxW + 20, bh);
+    ctx.fillStyle = '#cff'; lines.forEach((l, i) => ctx.fillText(l, W / 2, by + 19 + i * 19 - 3)); ctx.globalAlpha = 1;
+  }
   // banner
   if (G.bannerT > 0 && G.banner){
     ctx.globalAlpha = Math.min(1, G.bannerT); ctx.fillStyle = G.banner.col;
@@ -1047,7 +1095,7 @@ function drawHud(){
 // ---------- Loop ----------
 let last = performance.now();
 function frame(now){
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now;   // never negative (rAF time can precede performance.now())
   if (G && !G.over && !G.paused) update(dt);
   if (G) draw();
   requestAnimationFrame(frame);

@@ -67,6 +67,12 @@ Players choose a nickname (3-16 letters, digits, space, `_ . -`); no accounts or
 ## v9: Difficulty levels
 Easy, Normal, Hard and Nightmare (menu selector, saved). They scale enemy HP, damage, spawn rate and speed, your HP, and a banked-shard multiplier (x0.75 / x1 / x1.5 / x2.5). The daily challenge is always Normal, so daily scores and the online leaderboard stay comparable.
 
+## v10: Tutorial
+- A 4-page **How to Play** walkthrough opens on a player's first visit and can be reopened from the menu (reopening also re-enables the hints).
+- One-time **in-game hints** appear when something comes up for the first time (movement, XP gems, loot, combo, Reality Shift, chest, mini-boss, portal, low HP).
+- The level-up screen explains SYNERGY and GLITCH cards.
+- Fixed a negative time step on the first frame of a run.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
 - More enemy types, balance tuning from playtests
