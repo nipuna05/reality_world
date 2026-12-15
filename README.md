@@ -20,8 +20,14 @@ Gap: I found no reliable 2026 data on hybrid-casual or mobile, so those were not
 **Survivor-like** + **roguelite cards** + **extraction risk/reward** + **"Reality Shift" mutators**
 (Mirror World, Blackout, Swarm Protocol, Low Gravity) that randomly bend the rules every ~55 s.
 
+## v2 additions
+- **Card synergies** (Balatro-style): pairing cards such as Fork Process and Null Pointer triggers a named bonus. Cards that would complete a synergy are flagged when offered.
+- **Kill-combo loot multiplier**: chain kills to raise shard drops (up to x3, x5 with Jackpot).
+- **Portal Guardian** boss: kill it before the portal will extract you.
+- **Sound** (WebAudio, no assets; M to mute).
+
 ## Ideas for next iterations
-- More weapons and card synergies (Balatro-style combo scoring)
+- More weapons and more synergies
 - Co-op (a trending survivors-like sub-trend)
 - Boss at the portal, daily seed runs, sound and music
 - Mobile packaging (PWA)

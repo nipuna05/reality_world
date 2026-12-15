@@ -35,7 +35,7 @@
   <div>Banked shards: <b id="bank">0</b> &nbsp;|&nbsp; Best extraction: <b id="best">0</b></div>
   <div class="shop" id="shop"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
-  <div class="keys">Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
+  <div class="keys">Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
 <div id="levelup" class="ov">
@@ -110,6 +110,42 @@ const CARDS = [
   { id: 'greed',  name: 'Greedy Daemon',  desc: 'Double shard drops, +25% damage taken', rar: 'glitch', max: 1, apply: p => { p.luck *= 2; p.taken *= 1.25; } },
 ];
 
+// ---------- Synergies (owning both cards triggers a bonus) ----------
+const SYN = [
+  { id: 'rail',   needs: ['multi', 'pierce'], name: 'RAILGUN VOLLEY',   desc: '+30% damage, +1 pierce',          apply: p => { p.dmg *= 1.3; p.pierce++; } },
+  { id: 'horizon',needs: ['orbit', 'nova'],   name: 'EVENT HORIZON',    desc: 'Nova hits harder, blades +1',     apply: p => { p.nova += 2; p.orbit++; } },
+  { id: 'therm',  needs: ['dmg', 'rate'],     name: 'THERMAL BYPASS',   desc: '+25% fire rate, +15% damage',     apply: p => { p.rate *= 1.25; p.dmg *= 1.15; } },
+  { id: 'jackpot',needs: ['luck', 'greed'],   name: 'JACKPOT',          desc: 'Combo multiplier cap x5',         apply: p => { p.comboCap = 5; } },
+  { id: 'fail',   needs: ['hp', 'regen'],     name: 'FAILSAFE',         desc: 'Full heal on every level-up',     apply: p => { p.failsafe = true; } },
+  { id: 'vac',    needs: ['mag', 'luck'],     name: 'VACUUM',           desc: '+60% pickup range',               apply: p => { p.mag *= 1.6; } },
+];
+function checkSynergies(){
+  for (const s of SYN){
+    if (!G.syn[s.id] && s.needs.every(n => G.taken[n])){
+      G.syn[s.id] = true; s.apply(G.p); say('SYNERGY: ' + s.name + ' - ' + s.desc, '#fc4'); sfx('syn'); G.shake = 8;
+    }
+  }
+}
+const completesSyn = c => SYN.find(s => !G.syn[s.id] && s.needs.includes(c.id) && s.needs.every(n => n === c.id || G.taken[n]));
+
+// ---------- Sound (WebAudio, no assets) ----------
+let AC = null, muted = false;
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 'm') muted = !muted; });
+function sfx(kind){
+  if (muted) return;
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    const S = { hit: [220, .04, 'square', .03], kill: [140, .08, 'sawtooth', .05], gem: [880, .05, 'sine', .03], loot: [1200, .08, 'triangle', .05],
+                lvl: [520, .3, 'triangle', .1], hurt: [90, .2, 'sawtooth', .12], syn: [660, .5, 'square', .08], shift: [100, .6, 'sawtooth', .1], boss: [60, .8, 'sawtooth', .15], win: [880, .6, 'triangle', .1] }[kind];
+    if (!S) return;
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = S[2]; o.frequency.setValueAtTime(S[0], AC.currentTime);
+    o.frequency.exponentialRampToValueAtTime(kind === 'lvl' || kind === 'syn' || kind === 'win' ? S[0] * 2 : S[0] * .5, AC.currentTime + S[1]);
+    g.gain.setValueAtTime(S[3], AC.currentTime); g.gain.exponentialRampToValueAtTime(.0001, AC.currentTime + S[1]);
+    o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + S[1]);
+  } catch (e) {}
+}
+
 // ---------- Reality shifts (random mutators) ----------
 const SHIFTS = [
   { id: 'mirror', name: 'MIRROR WORLD', desc: 'Controls are inverted!' },
@@ -139,14 +175,14 @@ function newGame(){
     dmg: 10 * (1 + mlv('dmg') * .1), rate: 2, proj: 1, pierce: 0,
     mag: 70 * (1 + mlv('mag') * .25), luck: 1 + mlv('luck') * .12,
     orbit: 0, nova: 0, regen: 0, xpMul: 1, taken: 1,
-    xp: 0, lvl: 1, next: 5, cd: 0, novaCd: 4, orbAng: 0, inv: 0,
+    xp: 0, lvl: 1, next: 5, cd: 0, novaCd: 4, orbAng: 0, inv: 0, comboCap: 3, failsafe: false,
   };
   p.hp = p.maxHp;
   G = {
     p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
     spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
     enemySpd: 1, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
-    portal: null, hold: 0, eliteT: 60, shake: 0,
+    portal: null, hold: 0, eliteT: 60, shake: 0, syn: {}, combo: 0, comboT: 0, boss: null,
   };
 }
 
@@ -155,6 +191,7 @@ const TYPES = {
   glitch: { r: 11, hp: 14, spd: 70,  dmg: 8,  xp: 1, col: '#f4f', shape: 'sq' },
   runner: { r: 9,  hp: 8,  spd: 125, dmg: 6,  xp: 1, col: '#ff4', shape: 'tri' },
   tank:   { r: 18, hp: 60, spd: 45,  dmg: 16, xp: 4, col: '#f84', shape: 'sq' },
+  boss:   { r: 48, hp: 2500,spd: 50, dmg: 30, xp: 100,col: '#f0f', shape: 'hex' },
   elite:  { r: 26, hp: 400,spd: 60,  dmg: 22, xp: 25,col: '#f33', shape: 'hex' },
 };
 
@@ -162,11 +199,12 @@ function spawnEnemy(type){
   const t = TYPES[type], p = G.p, ang = rnd(0, Math.PI * 2), d = Math.max(W, H) * .6 + 40;
   const scale = 1 + G.t / 75;
   const weak = G.shift && G.shift.id === 'swarm' ? .6 : 1;
-  G.enemies.push({
+  const en = {
     type, x: p.x + Math.cos(ang) * d, y: p.y + Math.sin(ang) * d,
     r: t.r, hp: t.hp * scale * weak, maxHp: t.hp * scale * weak,
     spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200), flash: 0,
-  });
+  };
+  G.enemies.push(en); return en;
 }
 
 function spawnLogic(dt){
@@ -188,7 +226,7 @@ function floatText(x, y, s, col){ G.texts.push({ x, y, s, col: col || '#fff', t:
 function burst(x, y, col, n){ for (let i = 0; i < n; i++){ const a = rnd(0, 6.28), v = rnd(40, 160); G.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: rnd(.2, .5), col }); } }
 
 function hurtEnemy(e, dmg){
-  e.hp -= dmg; e.flash = .08;
+  e.hp -= dmg; e.flash = .08; if (Math.random() < .3) sfx('hit');
   floatText(e.x, e.y - e.r, Math.round(dmg));
   if (e.hp <= 0) killEnemy(e);
 }
@@ -199,12 +237,15 @@ function killEnemy(e){
   burst(e.x, e.y, t.col, 8);
   G.gems.push({ x: e.x, y: e.y, v: t.xp });
   const mult = G.shift && G.shift.id === 'blackout' ? 2 : 1;
-  const chance = (e.type === 'elite' ? 1 : .22) * G.p.luck;
+  const chance = (e.type === 'elite' || e.type === 'boss' ? 1 : .22) * G.p.luck;
   if (Math.random() < chance){
-    const v = Math.ceil((e.type === 'elite' ? 15 : e.type === 'tank' ? 3 : 1) * mult);
+    const cm = Math.min(G.p.comboCap, 1 + G.combo / 25);
+    const v = Math.ceil((e.type === 'boss' ? 60 : e.type === 'elite' ? 15 : e.type === 'tank' ? 3 : 1) * mult * cm);
     G.loot.push({ x: e.x + rnd(-6, 6), y: e.y + rnd(-6, 6), v });
   }
-  if (e.type === 'elite' || Math.random() < .012 * G.p.luck) G.chests.push({ x: e.x, y: e.y });
+  if (e.type === 'elite' || e.type === 'boss' || Math.random() < .012 * G.p.luck) G.chests.push({ x: e.x, y: e.y });
+  if (e.type === 'boss'){ G.boss = null; say('GUARDIAN DOWN - the portal is clear!', '#4f8'); G.shake = 14; }
+  G.combo++; G.comboT = 3; sfx('kill');
 }
 
 // ---------- Update ----------
@@ -212,13 +253,14 @@ function update(dt){
   const p = G.p;
   G.t += dt;
   if (G.bannerT > 0) G.bannerT -= dt;
+  if (G.comboT > 0){ G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   G.shake = Math.max(0, G.shake - dt * 20);
 
   // reality shifts
   if (G.shift){ G.shiftT -= dt; if (G.shiftT <= 0){ G.shift = null; say('Reality stabilises...', '#8f8'); } }
   else if (G.t >= G.nextShift && !G.portal){
     G.shift = pick(SHIFTS); G.shiftT = 20; G.nextShift = G.t + 55;
-    say(G.shift.name + ' - ' + G.shift.desc, '#f4f');
+    say(G.shift.name + ' - ' + G.shift.desc, '#f4f'); sfx('shift');
   }
 
   // movement
@@ -292,11 +334,11 @@ function update(dt){
     e.x += Math.cos(a) * e.spd * G.enemySpd * dt; e.y += Math.sin(a) * e.spd * G.enemySpd * dt;
     if (e.flash > 0) e.flash -= dt;
     if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r && p.inv <= 0){
-      p.hp -= e.dmg * p.taken; p.inv = .5; G.shake = 6;
+      p.hp -= e.dmg * p.taken; p.inv = .5; G.shake = 6; sfx('hurt');
       burst(p.x, p.y, '#f66', 6);
       if (p.hp <= 0){ endRun(false); return; }
     }
-    if (dist(e, p) > Math.max(W, H) * 1.4) e.dead = true; // despawn stragglers
+    if (e.type !== 'boss' && dist(e, p) > Math.max(W, H) * 1.4) e.dead = true; // despawn stragglers
   }
   // soft separation so enemies don't stack into one pixel
   for (let i = 0; i < G.enemies.length; i += 2){
@@ -311,12 +353,12 @@ function update(dt){
   for (const g of G.gems){
     const d = dist(g, p);
     if (d < p.mag){ const a = Math.atan2(p.y - g.y, p.x - g.x); g.x += Math.cos(a) * 380 * dt; g.y += Math.sin(a) * 380 * dt; }
-    if (d < p.r + 6){ g.got = true; p.xp += g.v * p.xpMul; if (p.xp >= p.next) levelUp(); }
+    if (d < p.r + 6){ sfx('gem'); g.got = true; p.xp += g.v * p.xpMul; if (p.xp >= p.next) levelUp(); }
   }
   for (const l of G.loot){
     const d = dist(l, p);
     if (d < p.mag * .8){ const a = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(a) * 340 * dt; l.y += Math.sin(a) * 340 * dt; }
-    if (d < p.r + 7){ l.got = true; G.shards += l.v; }
+    if (d < p.r + 7){ l.got = true; G.shards += l.v; sfx('loot'); }
   }
   for (const c of G.chests){
     if (dist(c, p) < p.r + 16){ c.got = true; openChest(); }
@@ -326,10 +368,11 @@ function update(dt){
   if (G.t >= EXTRACT_AT && !G.portal){
     const a = rnd(0, 6.28);
     G.portal = { x: p.x + Math.cos(a) * 700, y: p.y + Math.sin(a) * 700, r: 60 };
-    say('EXTRACTION PORTAL OPEN - follow the arrow!', '#4f8');
+    say('EXTRACTION PORTAL OPEN - a GUARDIAN protects it!', '#4f8'); sfx('boss');
+    const b = spawnEnemy('boss'); b.x = G.portal.x + 150; b.y = G.portal.y; G.boss = b;
   }
   if (G.portal){
-    if (dist(G.portal, p) < G.portal.r){
+    if (dist(G.portal, p) < G.portal.r && !G.boss){
       G.hold += dt; if (G.hold >= EXTRACT_HOLD){ endRun(true); return; }
     } else G.hold = Math.max(0, G.hold - dt * 2);
   }
@@ -355,6 +398,8 @@ function openChest(){
 // ---------- Level up UI ----------
 function levelUp(free){
   const p = G.p;
+  if (p.failsafe) p.hp = p.maxHp;
+  sfx('lvl');
   if (!free){ p.xp -= p.next; p.lvl++; p.next = Math.round(p.next * 1.35 + 3); }
   const pool = CARDS.filter(c => (G.taken[c.id] || 0) < c.max);
   const choices = [];
@@ -369,8 +414,8 @@ function levelUp(free){
   choices.forEach(c => {
     const b = document.createElement('button');
     b.className = 'card ' + (c.rar === 'common' ? '' : c.rar);
-    b.innerHTML = `<b>${c.name}</b><small>${c.desc}</small><br><small>${c.rar.toUpperCase()} - Lv ${(G.taken[c.id] || 0) + 1}/${c.max}</small>`;
-    b.onclick = () => { G.taken[c.id] = (G.taken[c.id] || 0) + 1; c.apply(p); G.paused = false; $('levelup').classList.remove('show'); last = performance.now(); };
+    b.innerHTML = `<b>${c.name}</b><small>${c.desc}</small><br><small>${c.rar.toUpperCase()} - Lv ${(G.taken[c.id] || 0) + 1}/${c.max}</small>${completesSyn(c) ? '<br><b style="color:#fc4">SYNERGY: ' + completesSyn(c).name + '</b>' : ''}`;
+    b.onclick = () => { G.taken[c.id] = (G.taken[c.id] || 0) + 1; c.apply(p); checkSynergies(); G.paused = false; $('levelup').classList.remove('show'); last = performance.now(); };
     box.appendChild(b);
   });
   $('levelup').classList.add('show');
@@ -380,6 +425,7 @@ function levelUp(free){
 function endRun(extracted){
   if (G.over) return; G.over = true;
   const banked = extracted ? G.shards : Math.floor(G.shards / 2);
+  sfx(extracted ? 'win' : 'hurt');
   save.shards += banked;
   if (extracted) save.best = Math.max(save.best, banked);
   persist();
@@ -485,9 +531,12 @@ function drawHud(){
   ctx.fillStyle = '#4ff'; ctx.fillRect(16, 34, 220 * Math.min(1, p.xp / p.next), 8);
   ctx.fillStyle = '#fff'; ctx.fillText(`Lv ${p.lvl}   Kills ${G.kills}`, 16, 62);
   ctx.fillStyle = '#fc4'; ctx.fillText(`Shards ${G.shards}  (at risk: die = lose half)`, 16, 80);
+  if (G.combo > 1){ ctx.fillStyle = '#f4f'; ctx.font = 'bold 16px system-ui'; ctx.fillText(`COMBO ${G.combo}  x${Math.min(p.comboCap, 1 + G.combo / 25).toFixed(2)} loot`, 16, 100); ctx.fillStyle = '#522'; ctx.fillRect(16, 106, 140, 4); ctx.fillStyle = '#f4f'; ctx.fillRect(16, 106, 140 * G.comboT / 3, 4); }
+  if (G.boss){ const b = G.boss; ctx.fillStyle = '#300'; ctx.fillRect(W / 2 - 150, H - 40, 300, 12); ctx.fillStyle = '#f0f'; ctx.fillRect(W / 2 - 150, H - 40, 300 * Math.max(0, b.hp / b.maxHp), 12); ctx.fillStyle = '#fff'; ctx.font = '12px system-ui'; ctx.textAlign = 'center'; ctx.fillText('PORTAL GUARDIAN', W / 2, H - 46); }
+  ctx.textAlign = 'left'; ctx.fillStyle = '#667'; ctx.font = '11px system-ui'; ctx.fillText('M = mute', 16, H - 12);
   // timer
   ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui'; ctx.fillStyle = '#fff';
-  ctx.fillText(G.portal ? 'EXTRACT NOW' : fmt(G.t), W / 2, 32);
+  ctx.fillText(G.portal ? (G.boss ? 'KILL THE GUARDIAN' : 'EXTRACT NOW') : fmt(G.t), W / 2, 32);
   if (!G.portal){ ctx.font = '12px system-ui'; ctx.fillStyle = '#9a9ad0'; ctx.fillText('portal opens at ' + fmt(EXTRACT_AT), W / 2, 48); }
   // arrow to portal
   if (G.portal && dist(G.portal, p) > 120){
