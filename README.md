@@ -1,0 +1,34 @@
+# Reality World
+
+A browser game (HTML5 canvas, single file, no dependencies) that mixes the genres that are hot right now.
+Open `index.html` in any browser to play. Desktop (WASD / arrows) and touch (drag) are supported.
+
+## Trend analysis (searched Dec 2026)
+
+| Trend | Evidence | What we took from it |
+|---|---|---|
+| **Survivors-like / "bullet heaven"** | Steam added "Bullet Heaven" as an official tag in May 2026; co-op entries and hybrids (e.g. a turn-based deckbuilder from the Vampire Survivors studio) are rising | Core loop: auto-attack, horde waves, XP gems |
+| **Roguelites and roguelike deckbuilders** | Roguelite revenue on Steam reached about $400M in 2025 (+80%) and nearly $500M in H1 2026; Slay the Spire 2 was Steam's top seller in March 2026; Balatro is still the benchmark | Pick-1-of-3 **cards** at every level-up, with risky "glitch" cards, plus permanent meta upgrades |
+| **Extraction games** | A crowded field of extraction titles is expected in 2026, with the most interesting experiments being hybrids (extraction plus another genre) | **Extraction twist**: a portal opens at 4:00. Extract for 100% of loot. Die and keep 50% |
+| **Indie / new-IP boom** | 76 indie or non-sequel games sold 500k+ copies in their first month in 2026 (55 in 2025) | Small scope, strong hook, a distinct theme |
+| **Cozy / meta-progression comfort** | Cozy and life-sim titles are doing very well | Gentle permanent upgrades so every run feels like progress |
+
+Gap: I found no reliable 2026 data on hybrid-casual or mobile, so those were not used to drive design.
+
+## The mix
+
+**Survivor-like** + **roguelite cards** + **extraction risk/reward** + **"Reality Shift" mutators**
+(Mirror World, Blackout, Swarm Protocol, Low Gravity) that randomly bend the rules every ~55 s.
+
+## Ideas for next iterations
+- More weapons and card synergies (Balatro-style combo scoring)
+- Co-op (a trending survivors-like sub-trend)
+- Boss at the portal, daily seed runs, sound and music
+- Mobile packaging (PWA)
+
+## Sources
+- [From Tarkov to Arc Raiders: extraction shooters](https://www.thestar.com.my/tech/tech-news/2026/04/06/from-tarkov-to-arc-raiders-the-evolving-landscape-of-extraction-shooters)
+- [8 best survivor-like games in 2026](https://www.magicgameworld.com/8-best-survivor-like-games-in-2026-new-bullet-heaven-roguelites/)
+- [Indies and non-sequels have exploded (PC Gamer)](https://www.pcgamer.com/gaming-industry/indies-and-non-sequels-have-exploded-in-the-last-year-and-its-not-all-friendslop/)
+- [The roguelite cull hasn't happened](https://recognizingpatterns.substack.com/p/the-roguelite-cull-hasnt-happened)
+- [Slay the Spire 2 best-selling on Steam](https://frvr.com/blog/slay-the-spire-2-sales-best-selling-steam/)

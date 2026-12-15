@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Reality World</title>
+<style>
+  html,body{margin:0;height:100%;background:#07070d;overflow:hidden;font-family:system-ui,Segoe UI,sans-serif;color:#e8e8ff;touch-action:none}
+  canvas{display:block;width:100vw;height:100vh}
+  .ov{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,5,12,.88);text-align:center;padding:16px;box-sizing:border-box;overflow:auto}
+  .ov.show{display:flex}
+  h1{font-size:44px;margin:0 0 4px;letter-spacing:4px;background:linear-gradient(90deg,#4ff,#f4f);-webkit-background-clip:text;color:transparent}
+  h2{margin:0 0 12px}
+  p.sub{opacity:.7;margin:0 0 18px;max-width:520px}
+  button{background:#1b1b33;color:#e8e8ff;border:1px solid #5a5aa8;border-radius:8px;padding:10px 18px;font-size:16px;cursor:pointer;margin:4px}
+  button:hover{background:#2a2a55;border-color:#4ff}
+  button:disabled{opacity:.4;cursor:default}
+  .cards{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+  .card{width:190px;min-height:130px;text-align:left;padding:14px;border-radius:12px;background:#15152b;border:2px solid #5a5aa8}
+  .card:hover{transform:translateY(-4px)}
+  .card b{display:block;font-size:17px;margin-bottom:6px}
+  .card small{opacity:.75}
+  .card.rare{border-color:#fc4}
+  .card.glitch{border-color:#f4f}
+  .shop{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;max-width:720px;width:100%;margin:10px 0}
+  .keys{opacity:.55;font-size:13px;margin-top:14px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="menu" class="ov show">
+  <h1>REALITY WORLD</h1>
+  <p class="sub">Reality is glitching. Survive the waves, loot the shards, pick your cards - then reach the extraction portal before the world collapses.</p>
+  <div>Banked shards: <b id="bank">0</b> &nbsp;|&nbsp; Best extraction: <b id="best">0</b></div>
+  <div class="shop" id="shop"></div>
+  <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
+  <div class="keys">Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
+</div>
+
+<div id="levelup" class="ov">
+  <h2>Choose a card</h2>
+  <div class="cards" id="cards"></div>
+</div>
+
+<div id="end" class="ov">
+  <h2 id="endTitle"></h2>
+  <p class="sub" id="endText"></p>
+  <button id="again">Back to menu</button>
+</div>
+
+<script>
+(() => {
+'use strict';
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let W, H;
+function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; }
+addEventListener('resize', resize); resize();
+
+const $ = id => document.getElementById(id);
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// ---------- Save / meta progression ----------
+const SAVE_KEY = 'reality_world_save_v1';
+const save = Object.assign({ shards: 0, best: 0, meta: {} }, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
+const persist = () => localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+
+const META = [
+  { id: 'hp',   name: 'Reinforced Core', desc: '+15 max HP per level',        max: 5, cost: l => 40 + l * 40 },
+  { id: 'dmg',  name: 'Sharpened Code',  desc: '+10% damage per level',       max: 5, cost: l => 60 + l * 50 },
+  { id: 'mag',  name: 'Gravity Well',    desc: '+25% pickup range per level', max: 4, cost: l => 30 + l * 30 },
+  { id: 'luck', name: 'Loot Goblin',     desc: '+12% shard drops per level',  max: 5, cost: l => 50 + l * 45 },
+  { id: 'spd',  name: 'Lag Switch',      desc: '+6% move speed per level',    max: 4, cost: l => 40 + l * 35 },
+];
+const mlv = id => save.meta[id] || 0;
+
+function renderMenu(){
+  $('bank').textContent = save.shards;
+  $('best').textContent = save.best;
+  const shop = $('shop'); shop.innerHTML = '';
+  META.forEach(m => {
+    const l = mlv(m.id), maxed = l >= m.max, c = m.cost(l);
+    const b = document.createElement('button');
+    b.className = 'card'; b.style.width = 'auto';
+    b.innerHTML = `<b>${m.name} <small>Lv ${l}/${m.max}</small></b><small>${m.desc}</small><br><small>${maxed ? 'MAXED' : 'Cost: ' + c}</small>`;
+    b.disabled = maxed || save.shards < c;
+    b.onclick = () => { save.shards -= c; save.meta[m.id] = l + 1; persist(); renderMenu(); };
+    shop.appendChild(b);
+  });
+}
+
+// ---------- Cards (level-up upgrades) ----------
+// rarity: 'common' | 'rare' | 'glitch' (powerful, with a drawback)
+const CARDS = [
+  { id: 'multi',  name: 'Fork Process',   desc: '+1 pulse projectile',            rar: 'common', max: 5, apply: p => p.proj++ },
+  { id: 'dmg',    name: 'Overclock',      desc: '+20% damage',                    rar: 'common', max: 8, apply: p => p.dmg *= 1.2 },
+  { id: 'rate',   name: 'Rapid Cycle',    desc: '+18% fire rate',                 rar: 'common', max: 8, apply: p => p.rate *= 1.18 },
+  { id: 'spd',    name: 'Hotfix Boots',   desc: '+10% move speed',                rar: 'common', max: 5, apply: p => p.spd *= 1.1 },
+  { id: 'hp',     name: 'Backup Drive',   desc: '+25 max HP and heal 25',         rar: 'common', max: 6, apply: p => { p.maxHp += 25; p.hp = Math.min(p.maxHp, p.hp + 25); } },
+  { id: 'mag',    name: 'Magnet Field',   desc: '+35% pickup range',              rar: 'common', max: 5, apply: p => p.mag *= 1.35 },
+  { id: 'luck',   name: 'Loot Table Hack',desc: '+20% shard drops, better chests',rar: 'rare',   max: 5, apply: p => p.luck *= 1.2 },
+  { id: 'orbit',  name: 'Orbit Blades',   desc: '+1 blade circling you',          rar: 'rare',   max: 6, apply: p => p.orbit++ },
+  { id: 'nova',   name: 'Shock Nova',     desc: 'Periodic shockwave (+ stronger)',rar: 'rare',   max: 5, apply: p => p.nova++ },
+  { id: 'pierce', name: 'Null Pointer',   desc: 'Projectiles pierce +1 enemy',    rar: 'rare',   max: 4, apply: p => p.pierce++ },
+  { id: 'regen',  name: 'Self Repair',    desc: 'Regenerate 1 HP / 2s',           rar: 'rare',   max: 4, apply: p => p.regen += .5 },
+  { id: 'glass',  name: 'Glass Cannon',   desc: '+60% damage, -30% max HP',       rar: 'glitch', max: 1, apply: p => { p.dmg *= 1.6; p.maxHp *= .7; p.hp = Math.min(p.hp, p.maxHp); } },
+  { id: 'rift',   name: 'Rift Hunger',    desc: '+50% XP, but enemies +15% faster',rar:'glitch', max: 1, apply: p => { p.xpMul *= 1.5; G.enemySpd *= 1.15; } },
+  { id: 'greed',  name: 'Greedy Daemon',  desc: 'Double shard drops, +25% damage taken', rar: 'glitch', max: 1, apply: p => { p.luck *= 2; p.taken *= 1.25; } },
+];
+
+// ---------- Reality shifts (random mutators) ----------
+const SHIFTS = [
+  { id: 'mirror', name: 'MIRROR WORLD', desc: 'Controls are inverted!' },
+  { id: 'blackout', name: 'BLACKOUT', desc: 'Vision shrinks - but loot x2' },
+  { id: 'swarm', name: 'SWARM PROTOCOL', desc: 'Twice the enemies, but weaker' },
+  { id: 'lowg', name: 'LOW GRAVITY', desc: 'You glide - move speed +40%' },
+];
+
+// ---------- Game state ----------
+let G = null;
+const keys = {};
+addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+const touch = { on: false, sx: 0, sy: 0, x: 0, y: 0 };
+cv.addEventListener('pointerdown', e => { touch.on = true; touch.sx = touch.x = e.clientX; touch.sy = touch.y = e.clientY; });
+cv.addEventListener('pointermove', e => { if (touch.on) { touch.x = e.clientX; touch.y = e.clientY; } });
+addEventListener('pointerup', () => touch.on = false);
+
+const EXTRACT_AT = 240;   // seconds until the portal opens
+const EXTRACT_HOLD = 3;   // seconds to stand in it
+
+function newGame(){
+  const p = {
+    x: 0, y: 0, r: 12,
+    maxHp: 100 + mlv('hp') * 15, hp: 0,
+    spd: 190 * (1 + mlv('spd') * .06),
+    dmg: 10 * (1 + mlv('dmg') * .1), rate: 2, proj: 1, pierce: 0,
+    mag: 70 * (1 + mlv('mag') * .25), luck: 1 + mlv('luck') * .12,
+    orbit: 0, nova: 0, regen: 0, xpMul: 1, taken: 1,
+    xp: 0, lvl: 1, next: 5, cd: 0, novaCd: 4, orbAng: 0, inv: 0,
+  };
+  p.hp = p.maxHp;
+  G = {
+    p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
+    spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
+    enemySpd: 1, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
+    portal: null, hold: 0, eliteT: 60, shake: 0,
+  };
+}
+
+// ---------- Enemies ----------
+const TYPES = {
+  glitch: { r: 11, hp: 14, spd: 70,  dmg: 8,  xp: 1, col: '#f4f', shape: 'sq' },
+  runner: { r: 9,  hp: 8,  spd: 125, dmg: 6,  xp: 1, col: '#ff4', shape: 'tri' },
+  tank:   { r: 18, hp: 60, spd: 45,  dmg: 16, xp: 4, col: '#f84', shape: 'sq' },
+  elite:  { r: 26, hp: 400,spd: 60,  dmg: 22, xp: 25,col: '#f33', shape: 'hex' },
+};
+
+function spawnEnemy(type){
+  const t = TYPES[type], p = G.p, ang = rnd(0, Math.PI * 2), d = Math.max(W, H) * .6 + 40;
+  const scale = 1 + G.t / 75;
+  const weak = G.shift && G.shift.id === 'swarm' ? .6 : 1;
+  G.enemies.push({
+    type, x: p.x + Math.cos(ang) * d, y: p.y + Math.sin(ang) * d,
+    r: t.r, hp: t.hp * scale * weak, maxHp: t.hp * scale * weak,
+    spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200), flash: 0,
+  });
+}
+
+function spawnLogic(dt){
+  G.spawnCd -= dt;
+  const swarm = G.shift && G.shift.id === 'swarm' ? 2 : 1;
+  const interval = Math.max(.12, .7 - G.t / 400) / swarm;
+  if (G.spawnCd <= 0 && G.enemies.length < 350){
+    G.spawnCd = interval;
+    const r = Math.random(), t = G.t;
+    spawnEnemy(t > 90 && r < .12 ? 'tank' : t > 30 && r < .4 ? 'runner' : 'glitch');
+  }
+  G.eliteT -= dt;
+  if (G.eliteT <= 0){ G.eliteT = 60; spawnEnemy('elite'); say('An ELITE glitch approaches!', '#f33'); }
+}
+
+// ---------- Helpers ----------
+function say(text, col){ G.banner = { text, col: col || '#4ff' }; G.bannerT = 3; }
+function floatText(x, y, s, col){ G.texts.push({ x, y, s, col: col || '#fff', t: .7 }); }
+function burst(x, y, col, n){ for (let i = 0; i < n; i++){ const a = rnd(0, 6.28), v = rnd(40, 160); G.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: rnd(.2, .5), col }); } }
+
+function hurtEnemy(e, dmg){
+  e.hp -= dmg; e.flash = .08;
+  floatText(e.x, e.y - e.r, Math.round(dmg));
+  if (e.hp <= 0) killEnemy(e);
+}
+
+function killEnemy(e){
+  e.dead = true; G.kills++;
+  const t = TYPES[e.type];
+  burst(e.x, e.y, t.col, 8);
+  G.gems.push({ x: e.x, y: e.y, v: t.xp });
+  const mult = G.shift && G.shift.id === 'blackout' ? 2 : 1;
+  const chance = (e.type === 'elite' ? 1 : .22) * G.p.luck;
+  if (Math.random() < chance){
+    const v = Math.ceil((e.type === 'elite' ? 15 : e.type === 'tank' ? 3 : 1) * mult);
+    G.loot.push({ x: e.x + rnd(-6, 6), y: e.y + rnd(-6, 6), v });
+  }
+  if (e.type === 'elite' || Math.random() < .012 * G.p.luck) G.chests.push({ x: e.x, y: e.y });
+}
+
+// ---------- Update ----------
+function update(dt){
+  const p = G.p;
+  G.t += dt;
+  if (G.bannerT > 0) G.bannerT -= dt;
+  G.shake = Math.max(0, G.shake - dt * 20);
+
+  // reality shifts
+  if (G.shift){ G.shiftT -= dt; if (G.shiftT <= 0){ G.shift = null; say('Reality stabilises...', '#8f8'); } }
+  else if (G.t >= G.nextShift && !G.portal){
+    G.shift = pick(SHIFTS); G.shiftT = 20; G.nextShift = G.t + 55;
+    say(G.shift.name + ' - ' + G.shift.desc, '#f4f');
+  }
+
+  // movement
+  let dx = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
+  let dy = (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);
+  if (touch.on){ const tx = touch.x - touch.sx, ty = touch.y - touch.sy, m = Math.hypot(tx, ty); if (m > 8){ dx = tx / m; dy = ty / m; } }
+  const m = Math.hypot(dx, dy); if (m > 0){ dx /= m; dy /= m; }
+  if (G.shift && G.shift.id === 'mirror'){ dx = -dx; dy = -dy; }
+  const sp = p.spd * (G.shift && G.shift.id === 'lowg' ? 1.4 : 1);
+  p.x += dx * sp * dt; p.y += dy * sp * dt;
+  p.hp = Math.min(p.maxHp, p.hp + p.regen * dt);
+  if (p.inv > 0) p.inv -= dt;
+
+  spawnLogic(dt);
+
+  // auto-fire at nearest enemy
+  p.cd -= dt;
+  if (p.cd <= 0 && G.enemies.length){
+    let best = null, bd = 1e9;
+    for (const e of G.enemies){ const d = dist(e, p); if (d < bd){ bd = d; best = e; } }
+    if (best && bd < 520){
+      p.cd = 1 / p.rate;
+      const base = Math.atan2(best.y - p.y, best.x - p.x), spread = .16;
+      for (let i = 0; i < p.proj; i++){
+        const a = base + (i - (p.proj - 1) / 2) * spread;
+        G.shots.push({ x: p.x, y: p.y, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, t: 1.1, pierce: p.pierce, hit: new Set() });
+      }
+    }
+  }
+
+  // orbit blades
+  p.orbAng += dt * 3.2;
+  if (p.orbit > 0){
+    for (let i = 0; i < p.orbit; i++){
+      const a = p.orbAng + i * 6.283 / p.orbit, bx = p.x + Math.cos(a) * 60, by = p.y + Math.sin(a) * 60;
+      for (const e of G.enemies){
+        if (e.dead) continue;
+        if (Math.hypot(e.x - bx, e.y - by) < e.r + 8){
+          if (!e.orbHit || G.t - e.orbHit > .35){ e.orbHit = G.t; hurtEnemy(e, p.dmg * .8); }
+        }
+      }
+    }
+  }
+
+  // nova
+  if (p.nova > 0){
+    p.novaCd -= dt;
+    if (p.novaCd <= 0){
+      p.novaCd = Math.max(2, 5 - p.nova * .4);
+      G.fx.push({ ring: true, x: p.x, y: p.y, t: .35, max: .35, rad: 130 + p.nova * 20 });
+      for (const e of G.enemies) if (dist(e, p) < 130 + p.nova * 20) hurtEnemy(e, p.dmg * (1.5 + p.nova * .5));
+    }
+  }
+
+  // shots
+  for (const s of G.shots){
+    s.x += s.vx * dt; s.y += s.vy * dt; s.t -= dt;
+    for (const e of G.enemies){
+      if (e.dead || s.hit.has(e)) continue;
+      if (Math.hypot(e.x - s.x, e.y - s.y) < e.r + 5){
+        s.hit.add(e); hurtEnemy(e, p.dmg);
+        if (s.pierce-- <= 0){ s.t = 0; break; }
+      }
+    }
+  }
+
+  // enemies
+  for (const e of G.enemies){
+    if (e.dead) continue;
+    const a = Math.atan2(p.y - e.y, p.x - e.x);
+    e.x += Math.cos(a) * e.spd * G.enemySpd * dt; e.y += Math.sin(a) * e.spd * G.enemySpd * dt;
+    if (e.flash > 0) e.flash -= dt;
+    if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r && p.inv <= 0){
+      p.hp -= e.dmg * p.taken; p.inv = .5; G.shake = 6;
+      burst(p.x, p.y, '#f66', 6);
+      if (p.hp <= 0){ endRun(false); return; }
+    }
+    if (dist(e, p) > Math.max(W, H) * 1.4) e.dead = true; // despawn stragglers
+  }
+  // soft separation so enemies don't stack into one pixel
+  for (let i = 0; i < G.enemies.length; i += 2){
+    const a = G.enemies[i];
+    for (let j = i + 1; j < Math.min(G.enemies.length, i + 12); j++){
+      const b = G.enemies[j], d = Math.hypot(a.x - b.x, a.y - b.y), md = a.r + b.r;
+      if (d > 0 && d < md){ const k = (md - d) / 2 / d; a.x += (a.x - b.x) * k; a.y += (a.y - b.y) * k; b.x -= (a.x - b.x) * k; b.y -= (a.y - b.y) * k; }
+    }
+  }
+
+  // pickups
+  for (const g of G.gems){
+    const d = dist(g, p);
+    if (d < p.mag){ const a = Math.atan2(p.y - g.y, p.x - g.x); g.x += Math.cos(a) * 380 * dt; g.y += Math.sin(a) * 380 * dt; }
+    if (d < p.r + 6){ g.got = true; p.xp += g.v * p.xpMul; if (p.xp >= p.next) levelUp(); }
+  }
+  for (const l of G.loot){
+    const d = dist(l, p);
+    if (d < p.mag * .8){ const a = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(a) * 340 * dt; l.y += Math.sin(a) * 340 * dt; }
+    if (d < p.r + 7){ l.got = true; G.shards += l.v; }
+  }
+  for (const c of G.chests){
+    if (dist(c, p) < p.r + 16){ c.got = true; openChest(); }
+  }
+
+  // extraction portal
+  if (G.t >= EXTRACT_AT && !G.portal){
+    const a = rnd(0, 6.28);
+    G.portal = { x: p.x + Math.cos(a) * 700, y: p.y + Math.sin(a) * 700, r: 60 };
+    say('EXTRACTION PORTAL OPEN - follow the arrow!', '#4f8');
+  }
+  if (G.portal){
+    if (dist(G.portal, p) < G.portal.r){
+      G.hold += dt; if (G.hold >= EXTRACT_HOLD){ endRun(true); return; }
+    } else G.hold = Math.max(0, G.hold - dt * 2);
+  }
+
+  // cleanup & ambient fx
+  G.enemies = G.enemies.filter(e => !e.dead);
+  G.shots = G.shots.filter(s => s.t > 0);
+  G.gems = G.gems.filter(g => !g.got);
+  G.loot = G.loot.filter(l => !l.got);
+  G.chests = G.chests.filter(c => !c.got);
+  for (const f of G.fx){ f.t -= dt; if (!f.ring){ f.x += f.vx * dt; f.y += f.vy * dt; } }
+  G.fx = G.fx.filter(f => f.t > 0);
+  for (const t of G.texts){ t.t -= dt; t.y -= 30 * dt; }
+  G.texts = G.texts.filter(t => t.t > 0);
+}
+
+function openChest(){
+  const bonus = Math.ceil(rnd(8, 18) * G.p.luck);
+  G.shards += bonus; say('Chest! +' + bonus + ' shards', '#fc4');
+  levelUp(true);
+}
+
+// ---------- Level up UI ----------
+function levelUp(free){
+  const p = G.p;
+  if (!free){ p.xp -= p.next; p.lvl++; p.next = Math.round(p.next * 1.35 + 3); }
+  const pool = CARDS.filter(c => (G.taken[c.id] || 0) < c.max);
+  const choices = [];
+  while (choices.length < 3 && pool.length){
+    // weight: commons likely, glitch cards rare
+    const c = pick(pool), w = c.rar === 'common' ? 1 : c.rar === 'rare' ? .6 : .35;
+    if (Math.random() < w && !choices.includes(c)) choices.push(c);
+  }
+  if (!choices.length){ p.hp = p.maxHp; return; }
+  G.paused = true;
+  const box = $('cards'); box.innerHTML = '';
+  choices.forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'card ' + (c.rar === 'common' ? '' : c.rar);
+    b.innerHTML = `<b>${c.name}</b><small>${c.desc}</small><br><small>${c.rar.toUpperCase()} - Lv ${(G.taken[c.id] || 0) + 1}/${c.max}</small>`;
+    b.onclick = () => { G.taken[c.id] = (G.taken[c.id] || 0) + 1; c.apply(p); G.paused = false; $('levelup').classList.remove('show'); last = performance.now(); };
+    box.appendChild(b);
+  });
+  $('levelup').classList.add('show');
+}
+
+// ---------- End of run ----------
+function endRun(extracted){
+  if (G.over) return; G.over = true;
+  const banked = extracted ? G.shards : Math.floor(G.shards / 2);
+  save.shards += banked;
+  if (extracted) save.best = Math.max(save.best, banked);
+  persist();
+  $('endTitle').textContent = extracted ? 'EXTRACTED!' : 'REALITY COLLAPSED';
+  $('endTitle').style.color = extracted ? '#4f8' : '#f55';
+  $('endText').innerHTML = `Time ${fmt(G.t)} &middot; Level ${G.p.lvl} &middot; Kills ${G.kills}<br>` +
+    `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}`;
+  $('end').classList.add('show');
+}
+$('again').onclick = () => { $('end').classList.remove('show'); G = null; renderMenu(); $('menu').classList.add('show'); };
+$('play').onclick = () => { $('menu').classList.remove('show'); newGame(); last = performance.now(); };
+
+const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+
+// ---------- Render ----------
+function poly(x, y, r, n, rot){
+  ctx.beginPath();
+  for (let i = 0; i < n; i++){ const a = rot + i * 6.283 / n; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); }
+  ctx.closePath();
+}
+
+function draw(){
+  const p = G.p;
+  ctx.fillStyle = '#07070d'; ctx.fillRect(0, 0, W, H);
+  const sx = G.shake ? rnd(-G.shake, G.shake) : 0, sy = G.shake ? rnd(-G.shake, G.shake) : 0;
+  const cx = W / 2 - p.x + sx, cy = H / 2 - p.y + sy;
+  ctx.save(); ctx.translate(cx, cy);
+
+  // grid; hue drifts with time = "reality" slowly degrading
+  const gs = 80, hue = (G.t * 4) % 360, glitchy = G.shift ? 1 : 0;
+  ctx.strokeStyle = `hsla(${hue},60%,40%,${glitchy ? .35 : .15})`; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = Math.floor((p.x - W / 2) / gs) * gs; x < p.x + W / 2 + gs; x += gs){ ctx.moveTo(x, p.y - H / 2 - gs); ctx.lineTo(x, p.y + H / 2 + gs); }
+  for (let y = Math.floor((p.y - H / 2) / gs) * gs; y < p.y + H / 2 + gs; y += gs){ ctx.moveTo(p.x - W / 2 - gs, y); ctx.lineTo(p.x + W / 2 + gs, y); }
+  ctx.stroke();
+
+  // portal
+  if (G.portal){
+    const q = G.portal, pulse = 1 + Math.sin(G.t * 4) * .08;
+    ctx.strokeStyle = '#4f8'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(q.x, q.y, q.r * pulse, 0, 6.283); ctx.stroke();
+    ctx.fillStyle = 'rgba(70,255,140,.12)'; ctx.fill();
+    ctx.fillStyle = '#4f8'; ctx.font = '14px system-ui'; ctx.textAlign = 'center'; ctx.fillText('EXTRACT', q.x, q.y + 5);
+    if (G.hold > 0){ ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(q.x, q.y, q.r + 12, -1.57, -1.57 + 6.283 * G.hold / EXTRACT_HOLD); ctx.stroke(); }
+  }
+
+  for (const g of G.gems){ ctx.fillStyle = '#4ff'; poly(g.x, g.y, 5, 4, .78); ctx.fill(); }
+  for (const l of G.loot){ ctx.fillStyle = '#fc4'; poly(l.x, l.y, 6, 6, 0); ctx.fill(); }
+  for (const c of G.chests){ ctx.fillStyle = '#c82'; ctx.fillRect(c.x - 12, c.y - 9, 24, 18); ctx.strokeStyle = '#fc4'; ctx.lineWidth = 2; ctx.strokeRect(c.x - 12, c.y - 9, 24, 18); }
+
+  for (const e of G.enemies){
+    const t = TYPES[e.type];
+    ctx.fillStyle = e.flash > 0 ? '#fff' : t.col;
+    if (t.shape === 'sq') ctx.fillRect(e.x - e.r, e.y - e.r, e.r * 2, e.r * 2);
+    else poly(e.x, e.y, e.r, t.shape === 'tri' ? 3 : 6, G.t * (e.type === 'elite' ? 1 : 0));
+    if (t.shape !== 'sq') ctx.fill();
+    if (e.type === 'elite' || e.type === 'tank'){ ctx.fillStyle = '#300'; ctx.fillRect(e.x - e.r, e.y - e.r - 8, e.r * 2, 4); ctx.fillStyle = '#f55'; ctx.fillRect(e.x - e.r, e.y - e.r - 8, e.r * 2 * Math.max(0, e.hp / e.maxHp), 4); }
+  }
+
+  ctx.fillStyle = '#fff';
+  for (const s of G.shots){ ctx.beginPath(); ctx.arc(s.x, s.y, 4, 0, 6.283); ctx.fill(); }
+
+  // orbit blades
+  if (p.orbit > 0) for (let i = 0; i < p.orbit; i++){
+    const a = p.orbAng + i * 6.283 / p.orbit; ctx.fillStyle = '#8ff'; poly(p.x + Math.cos(a) * 60, p.y + Math.sin(a) * 60, 9, 3, a); ctx.fill();
+  }
+
+  // player
+  ctx.fillStyle = p.inv > 0 && Math.floor(G.t * 20) % 2 ? '#fff' : '#4ff';
+  ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
+  ctx.strokeStyle = '#4ff'; ctx.lineWidth = 1; ctx.globalAlpha = .3; ctx.beginPath(); ctx.arc(p.x, p.y, p.mag, 0, 6.283); ctx.stroke(); ctx.globalAlpha = 1;
+
+  for (const f of G.fx){
+    if (f.ring){ ctx.strokeStyle = `rgba(255,255,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, f.rad * (1 - f.t / f.max), 0, 6.283); ctx.stroke(); }
+    else { ctx.fillStyle = f.col; ctx.globalAlpha = Math.min(1, f.t * 3); ctx.fillRect(f.x - 2, f.y - 2, 4, 4); ctx.globalAlpha = 1; }
+  }
+  ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
+  for (const t of G.texts){ ctx.fillStyle = t.col; ctx.globalAlpha = Math.min(1, t.t * 2); ctx.fillText(t.s, t.x, t.y); ctx.globalAlpha = 1; }
+  ctx.restore();
+
+  // Reality shift screen effects
+  if (G.shift){
+    if (G.shift.id === 'blackout'){
+      const g = ctx.createRadialGradient(W / 2, H / 2, 70, W / 2, H / 2, 260);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.97)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    } else {
+      ctx.fillStyle = 'rgba(255,0,255,.05)'; ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 3; i++){ ctx.fillStyle = 'rgba(0,255,255,.07)'; ctx.fillRect(0, rnd(0, H), W, rnd(2, 8)); }
+    }
+  }
+
+  drawHud();
+}
+
+function drawHud(){
+  const p = G.p;
+  // HP bar
+  ctx.textAlign = 'left'; ctx.font = '14px system-ui';
+  ctx.fillStyle = '#222'; ctx.fillRect(16, 16, 220, 14);
+  ctx.fillStyle = '#e44'; ctx.fillRect(16, 16, 220 * Math.max(0, p.hp / p.maxHp), 14);
+  ctx.fillStyle = '#fff'; ctx.fillText(`HP ${Math.ceil(p.hp)}/${Math.ceil(p.maxHp)}`, 20, 28);
+  // XP bar
+  ctx.fillStyle = '#222'; ctx.fillRect(16, 34, 220, 8);
+  ctx.fillStyle = '#4ff'; ctx.fillRect(16, 34, 220 * Math.min(1, p.xp / p.next), 8);
+  ctx.fillStyle = '#fff'; ctx.fillText(`Lv ${p.lvl}   Kills ${G.kills}`, 16, 62);
+  ctx.fillStyle = '#fc4'; ctx.fillText(`Shards ${G.shards}  (at risk: die = lose half)`, 16, 80);
+  // timer
+  ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui'; ctx.fillStyle = '#fff';
+  ctx.fillText(G.portal ? 'EXTRACT NOW' : fmt(G.t), W / 2, 32);
+  if (!G.portal){ ctx.font = '12px system-ui'; ctx.fillStyle = '#9a9ad0'; ctx.fillText('portal opens at ' + fmt(EXTRACT_AT), W / 2, 48); }
+  // arrow to portal
+  if (G.portal && dist(G.portal, p) > 120){
+    const a = Math.atan2(G.portal.y - p.y, G.portal.x - p.x), ax = W / 2 + Math.cos(a) * 90, ay = H / 2 + Math.sin(a) * 90;
+    ctx.fillStyle = '#4f8'; poly(ax, ay, 12, 3, a); ctx.fill();
+  }
+  // banner
+  if (G.bannerT > 0 && G.banner){
+    ctx.globalAlpha = Math.min(1, G.bannerT); ctx.fillStyle = G.banner.col; ctx.font = 'bold 24px system-ui';
+    ctx.fillText(G.banner.text, W / 2, 110); ctx.globalAlpha = 1;
+  }
+}
+
+// ---------- Loop ----------
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (G && !G.over && !G.paused) update(dt);
+  if (G) draw();
+  requestAnimationFrame(frame);
+}
+renderMenu();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
