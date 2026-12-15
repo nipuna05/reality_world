@@ -182,7 +182,7 @@ function newGame(){
     p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
     spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
     enemySpd: 1, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
-    portal: null, hold: 0, eliteT: 60, shake: 0, syn: {}, combo: 0, comboT: 0, boss: null,
+    portal: null, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, combo: 0, comboT: 0, boss: null,
   };
 }
 
@@ -195,14 +195,14 @@ const TYPES = {
   elite:  { r: 26, hp: 400,spd: 60,  dmg: 22, xp: 25,col: '#f33', shape: 'hex' },
 };
 
-function spawnEnemy(type){
-  const t = TYPES[type], p = G.p, ang = rnd(0, Math.PI * 2), d = Math.max(W, H) * .6 + 40;
-  const scale = 1 + G.t / 75;
+function spawnEnemy(type, angle){
+  const t = TYPES[type], p = G.p, ang = angle === undefined ? rnd(0, Math.PI * 2) : angle + rnd(-.25, .25), d = Math.max(W, H) * .6 + 40;
+  const scale = 1 + G.t / 55;
   const weak = G.shift && G.shift.id === 'swarm' ? .6 : 1;
   const en = {
     type, x: p.x + Math.cos(ang) * d, y: p.y + Math.sin(ang) * d,
     r: t.r, hp: t.hp * scale * weak, maxHp: t.hp * scale * weak,
-    spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200), flash: 0,
+    spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200), flash: 0, wob: rnd(0, 6.28), flank: type === 'runner' || Math.random() < .3,
   };
   G.enemies.push(en); return en;
 }
@@ -210,11 +210,23 @@ function spawnEnemy(type){
 function spawnLogic(dt){
   G.spawnCd -= dt;
   const swarm = G.shift && G.shift.id === 'swarm' ? 2 : 1;
-  const interval = Math.max(.12, .7 - G.t / 400) / swarm;
+  const interval = Math.max(.1, .6 - G.t / 300) / swarm;
   if (G.spawnCd <= 0 && G.enemies.length < 350){
     G.spawnCd = interval;
     const r = Math.random(), t = G.t;
     spawnEnemy(t > 90 && r < .12 ? 'tank' : t > 30 && r < .4 ? 'runner' : 'glitch');
+  }
+  G.packT -= dt;
+  if (G.packT <= 0 && !G.portal){
+    G.packT = Math.max(8, 20 - G.t / 20);
+    const a = rnd(0, 6.28), n = 6 + Math.floor(G.t / 25);
+    for (let i = 0; i < n; i++) spawnEnemy(G.t > 45 && i % 3 === 0 ? 'runner' : 'glitch', a);
+  }
+  G.ringT -= dt;
+  if (G.ringT <= 0 && G.enemies.length < 300){
+    G.ringT = 45;
+    for (let i = 0; i < 24; i++) spawnEnemy('glitch', i * 6.283 / 24);
+    say('SURROUNDED! Break the ring!', '#f84');
   }
   G.eliteT -= dt;
   if (G.eliteT <= 0){ G.eliteT = 60; spawnEnemy('elite'); say('An ELITE glitch approaches!', '#f33'); }
@@ -239,13 +251,13 @@ function killEnemy(e){
   const mult = G.shift && G.shift.id === 'blackout' ? 2 : 1;
   const chance = (e.type === 'elite' || e.type === 'boss' ? 1 : .22) * G.p.luck;
   if (Math.random() < chance){
-    const cm = Math.min(G.p.comboCap, 1 + G.combo / 25);
+    const cm = Math.min(G.p.comboCap, 1 + G.combo / 60);
     const v = Math.ceil((e.type === 'boss' ? 60 : e.type === 'elite' ? 15 : e.type === 'tank' ? 3 : 1) * mult * cm);
     G.loot.push({ x: e.x + rnd(-6, 6), y: e.y + rnd(-6, 6), v });
   }
   if (e.type === 'elite' || e.type === 'boss' || Math.random() < .012 * G.p.luck) G.chests.push({ x: e.x, y: e.y });
   if (e.type === 'boss'){ G.boss = null; say('GUARDIAN DOWN - the portal is clear!', '#4f8'); G.shake = 14; }
-  G.combo++; G.comboT = 3; sfx('kill');
+  G.combo++; G.comboT = 2; sfx('kill');
 }
 
 // ---------- Update ----------
@@ -331,7 +343,8 @@ function update(dt){
   for (const e of G.enemies){
     if (e.dead) continue;
     const a = Math.atan2(p.y - e.y, p.x - e.x);
-    e.x += Math.cos(a) * e.spd * G.enemySpd * dt; e.y += Math.sin(a) * e.spd * G.enemySpd * dt;
+    const off = e.flank && e.type !== 'boss' ? Math.sin(G.t * 1.5 + e.wob) * .9 : 0, aa = a + off;
+    e.x += Math.cos(aa) * e.spd * G.enemySpd * dt; e.y += Math.sin(aa) * e.spd * G.enemySpd * dt;
     if (e.flash > 0) e.flash -= dt;
     if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r && p.inv <= 0){
       p.hp -= e.dmg * p.taken; p.inv = .5; G.shake = 6; sfx('hurt');
@@ -531,7 +544,7 @@ function drawHud(){
   ctx.fillStyle = '#4ff'; ctx.fillRect(16, 34, 220 * Math.min(1, p.xp / p.next), 8);
   ctx.fillStyle = '#fff'; ctx.fillText(`Lv ${p.lvl}   Kills ${G.kills}`, 16, 62);
   ctx.fillStyle = '#fc4'; ctx.fillText(`Shards ${G.shards}  (at risk: die = lose half)`, 16, 80);
-  if (G.combo > 1){ ctx.fillStyle = '#f4f'; ctx.font = 'bold 16px system-ui'; ctx.fillText(`COMBO ${G.combo}  x${Math.min(p.comboCap, 1 + G.combo / 25).toFixed(2)} loot`, 16, 100); ctx.fillStyle = '#522'; ctx.fillRect(16, 106, 140, 4); ctx.fillStyle = '#f4f'; ctx.fillRect(16, 106, 140 * G.comboT / 3, 4); }
+  if (G.combo > 1){ ctx.fillStyle = '#f4f'; ctx.font = 'bold 16px system-ui'; ctx.fillText(`COMBO ${G.combo}  x${Math.min(p.comboCap, 1 + G.combo / 60).toFixed(2)} loot`, 16, 100); ctx.fillStyle = '#522'; ctx.fillRect(16, 106, 140, 4); ctx.fillStyle = '#f4f'; ctx.fillRect(16, 106, 140 * G.comboT / 2, 4); }
   if (G.boss){ const b = G.boss; ctx.fillStyle = '#300'; ctx.fillRect(W / 2 - 150, H - 40, 300, 12); ctx.fillStyle = '#f0f'; ctx.fillRect(W / 2 - 150, H - 40, 300 * Math.max(0, b.hp / b.maxHp), 12); ctx.fillStyle = '#fff'; ctx.font = '12px system-ui'; ctx.textAlign = 'center'; ctx.fillText('PORTAL GUARDIAN', W / 2, H - 46); }
   ctx.textAlign = 'left'; ctx.fillStyle = '#667'; ctx.font = '11px system-ui'; ctx.fillText('M = mute', 16, H - 12);
   // timer
