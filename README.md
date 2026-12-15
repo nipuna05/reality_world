@@ -26,10 +26,14 @@ Gap: I found no reliable 2026 data on hybrid-casual or mobile, so those were not
 - **Portal Guardian** boss: kill it before the portal will extract you.
 - **Sound** (WebAudio, no assets; M to mute).
 
+## v3 additions
+- **4 new weapons** (as cards): Arc Lightning, Homing Missiles, Proximity Mines, Helper Drone.
+- **7 new synergies** (13 total): Storm Front, Swarm Launch, Minefield, Overwatch, Conductive, Salvage, AI Swarm.
+- Visual polish and rebalance (glow, trails, packs, surround events, flanking).
+
 ## Ideas for next iterations
-- More weapons and more synergies
 - Co-op (a trending survivors-like sub-trend)
-- Boss at the portal, daily seed runs, sound and music
+- Daily seed runs, music, more bosses
 - Mobile packaging (PWA)
 
 ## Sources

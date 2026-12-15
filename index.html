@@ -105,6 +105,10 @@ const CARDS = [
   { id: 'nova',   name: 'Shock Nova',     desc: 'Periodic shockwave (+ stronger)',rar: 'rare',   max: 5, apply: p => p.nova++ },
   { id: 'pierce', name: 'Null Pointer',   desc: 'Projectiles pierce +1 enemy',    rar: 'rare',   max: 4, apply: p => p.pierce++ },
   { id: 'regen',  name: 'Self Repair',    desc: 'Regenerate 1 HP / 2s',           rar: 'rare',   max: 4, apply: p => p.regen += .5 },
+  { id: 'chain',  name: 'Arc Lightning',  desc: 'Lightning jumps between enemies (+ stronger)', rar: 'rare', max: 5, apply: p => p.chain++ },
+  { id: 'missile',name: 'Homing Missiles',desc: 'Seeking missiles with area blast (+ more)',    rar: 'rare', max: 5, apply: p => p.missile++ },
+  { id: 'mine',   name: 'Proximity Mines',desc: 'Drop mines that blast nearby enemies',         rar: 'rare', max: 5, apply: p => p.mine++ },
+  { id: 'drone',  name: 'Helper Drone',   desc: '+1 drone that orbits and shoots',              rar: 'rare', max: 4, apply: p => p.drone++ },
   { id: 'glass',  name: 'Glass Cannon',   desc: '+60% damage, -30% max HP',       rar: 'glitch', max: 1, apply: p => { p.dmg *= 1.6; p.maxHp *= .7; p.hp = Math.min(p.hp, p.maxHp); } },
   { id: 'rift',   name: 'Rift Hunger',    desc: '+50% XP, but enemies +15% faster',rar:'glitch', max: 1, apply: p => { p.xpMul *= 1.5; G.enemySpd *= 1.15; } },
   { id: 'greed',  name: 'Greedy Daemon',  desc: 'Double shard drops, +25% damage taken', rar: 'glitch', max: 1, apply: p => { p.luck *= 2; p.taken *= 1.25; } },
@@ -117,6 +121,13 @@ const SYN = [
   { id: 'therm',  needs: ['dmg', 'rate'],     name: 'THERMAL BYPASS',   desc: '+25% fire rate, +15% damage',     apply: p => { p.rate *= 1.25; p.dmg *= 1.15; } },
   { id: 'jackpot',needs: ['luck', 'greed'],   name: 'JACKPOT',          desc: 'Combo multiplier cap x5',         apply: p => { p.comboCap = 5; } },
   { id: 'fail',   needs: ['hp', 'regen'],     name: 'FAILSAFE',         desc: 'Full heal on every level-up',     apply: p => { p.failsafe = true; } },
+  { id: 'storm',  needs: ['chain', 'nova'],    name: 'STORM FRONT',      desc: 'Lightning +3 jumps, nova stronger', apply: p => { p.chainJ += 3; p.nova++; } },
+  { id: 'swarm',  needs: ['missile', 'multi'], name: 'SWARM LAUNCH',     desc: '+2 missiles per volley',            apply: p => { p.missBonus += 2; } },
+  { id: 'mfield', needs: ['mine', 'orbit'],    name: 'MINEFIELD',        desc: 'Mines +50% blast, blades +1',       apply: p => { p.mineRad *= 1.5; p.orbit++; } },
+  { id: 'watch',  needs: ['drone', 'rate'],    name: 'OVERWATCH',        desc: 'Drones fire twice as fast',         apply: p => { p.droneRate *= 2; } },
+  { id: 'conduct',needs: ['chain', 'pierce'],  name: 'CONDUCTIVE',       desc: 'Lightning +40% damage',             apply: p => { p.chainDmg *= 1.4; } },
+  { id: 'salv',   needs: ['mine', 'luck'],     name: 'SALVAGE',          desc: 'Mines +40% damage, +15% shards',    apply: p => { p.mineDmg *= 1.4; p.luck *= 1.15; } },
+  { id: 'ai',     needs: ['drone', 'missile'], name: 'AI SWARM',         desc: '+1 drone, +1 missile per volley',   apply: p => { p.droneBonus++; p.missBonus++; } },
   { id: 'vac',    needs: ['mag', 'luck'],     name: 'VACUUM',           desc: '+60% pickup range',               apply: p => { p.mag *= 1.6; } },
 ];
 function checkSynergies(){
@@ -176,13 +187,14 @@ function newGame(){
     mag: 70 * (1 + mlv('mag') * .25), luck: 1 + mlv('luck') * .12,
     orbit: 0, nova: 0, regen: 0, xpMul: 1, taken: 1,
     xp: 0, lvl: 1, next: 5, cd: 0, novaCd: 4, orbAng: 0, inv: 0, comboCap: 3, failsafe: false,
+    chain: 0, chainCd: 2, chainJ: 0, chainDmg: 1, missile: 0, missCd: 2, missBonus: 0, mine: 0, mineCd: 3, mineRad: 1, mineDmg: 1, drone: 0, droneBonus: 0, droneRate: 1, droneCd: 0, droneAng: 0,
   };
   p.hp = p.maxHp;
   G = {
     p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
     spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
     enemySpd: 1, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
-    portal: null, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, combo: 0, comboT: 0, boss: null,
+    portal: null, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null,
   };
 }
 
@@ -327,13 +339,77 @@ function update(dt){
     }
   }
 
+  // --- new weapons ---
+  const near = (x, y, maxD, skip) => { let b = null, bd = maxD; for (const e of G.enemies){ if (e.dead || (skip && skip.has(e))) continue; const d = Math.hypot(e.x - x, e.y - y); if (d < bd){ bd = d; b = e; } } return b; };
+  if (p.chain > 0){
+    p.chainCd -= dt;
+    if (p.chainCd <= 0){
+      let cur = near(p.x, p.y, 420);
+      if (cur){
+        p.chainCd = Math.max(.9, 2.6 - p.chain * .3);
+        const hit = new Set(), pts = [{ x: p.x, y: p.y }];
+        for (let j = 0; j < 2 + p.chain + p.chainJ && cur; j++){
+          hit.add(cur); pts.push({ x: cur.x, y: cur.y }); hurtEnemy(cur, p.dmg * 1.3 * p.chainDmg);
+          cur = near(cur.x, cur.y, 220, hit);
+        }
+        G.fx.push({ bolt: pts, t: .18, max: .18 }); sfx('hit');
+      } else p.chainCd = .3;
+    }
+  }
+  if (p.missile > 0){
+    p.missCd -= dt;
+    if (p.missCd <= 0 && G.enemies.length){
+      p.missCd = Math.max(.9, 2.4 - p.missile * .25);
+      const n = 1 + p.missBonus + Math.floor(p.missile / 2);
+      for (let i = 0; i < n; i++){ const a = rnd(0, 6.283); G.missiles.push({ x: p.x, y: p.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, t: 3 }); }
+    }
+  }
+  for (const m of G.missiles){
+    m.t -= dt;
+    const tgt = near(m.x, m.y, 600);
+    if (tgt){ const want = Math.atan2(tgt.y - m.y, tgt.x - m.x), cur = Math.atan2(m.vy, m.vx); let d = want - cur; while (d > 3.1416) d -= 6.2832; while (d < -3.1416) d += 6.2832; const a = cur + Math.max(-6 * dt, Math.min(6 * dt, d)); m.vx = Math.cos(a) * 340; m.vy = Math.sin(a) * 340; }
+    m.x += m.vx * dt; m.y += m.vy * dt;
+    for (const e of G.enemies){
+      if (!e.dead && Math.hypot(e.x - m.x, e.y - m.y) < e.r + 6){
+        m.t = 0; G.fx.push({ ring: true, x: m.x, y: m.y, t: .25, max: .25, rad: 55 });
+        for (const o of G.enemies) if (!o.dead && Math.hypot(o.x - m.x, o.y - m.y) < 55 + o.r) hurtEnemy(o, p.dmg * (1.6 + p.missile * .3));
+        burst(m.x, m.y, '#fa4', 10); break;
+      }
+    }
+  }
+  if (p.mine > 0){
+    p.mineCd -= dt;
+    if (p.mineCd <= 0){ p.mineCd = Math.max(1.4, 4 - p.mine * .4); G.mines.push({ x: p.x, y: p.y, t: 12, arm: .6 }); }
+  }
+  for (const m of G.mines){
+    m.t -= dt; m.arm -= dt;
+    if (m.arm > 0) continue;
+    if (G.enemies.some(e => !e.dead && Math.hypot(e.x - m.x, e.y - m.y) < e.r + 22)){
+      m.t = 0; const R = 95 * p.mineRad;
+      G.fx.push({ ring: true, x: m.x, y: m.y, t: .35, max: .35, rad: R }); G.shake = Math.max(G.shake, 4);
+      for (const e of G.enemies) if (!e.dead && Math.hypot(e.x - m.x, e.y - m.y) < R + e.r) hurtEnemy(e, p.dmg * (2.5 + p.mine * .5) * p.mineDmg);
+      burst(m.x, m.y, '#f64', 12);
+    }
+  }
+  const nDrones = p.drone > 0 ? p.drone + p.droneBonus : 0;
+  if (nDrones){
+    p.droneAng += dt * 1.6; p.droneCd -= dt;
+    if (p.droneCd <= 0){
+      const d0 = Math.hypot(0, 0); p.droneCd = .9 / p.droneRate;
+      for (let i = 0; i < nDrones; i++){
+        const a = p.droneAng + i * 6.283 / nDrones, dx0 = p.x + Math.cos(a) * 90, dy0 = p.y + Math.sin(a) * 90, tg = near(dx0, dy0, 380);
+        if (tg){ const ta = Math.atan2(tg.y - dy0, tg.x - dx0); G.shots.push({ x: dx0, y: dy0, vx: Math.cos(ta) * 560, vy: Math.sin(ta) * 560, t: .9, pierce: 0, dmg: p.dmg * .7, hit: new Set() }); }
+      }
+    }
+  }
+
   // shots
   for (const s of G.shots){
     s.x += s.vx * dt; s.y += s.vy * dt; s.t -= dt;
     for (const e of G.enemies){
       if (e.dead || s.hit.has(e)) continue;
       if (Math.hypot(e.x - s.x, e.y - s.y) < e.r + 5){
-        s.hit.add(e); hurtEnemy(e, p.dmg);
+        s.hit.add(e); hurtEnemy(e, s.dmg || p.dmg);
         if (s.pierce-- <= 0){ s.t = 0; break; }
       }
     }
@@ -393,10 +469,12 @@ function update(dt){
   // cleanup & ambient fx
   G.enemies = G.enemies.filter(e => !e.dead);
   G.shots = G.shots.filter(s => s.t > 0);
+  G.missiles = G.missiles.filter(m => m.t > 0);
+  G.mines = G.mines.filter(m => m.t > 0);
   G.gems = G.gems.filter(g => !g.got);
   G.loot = G.loot.filter(l => !l.got);
   G.chests = G.chests.filter(c => !c.got);
-  for (const f of G.fx){ f.t -= dt; if (!f.ring){ f.x += f.vx * dt; f.y += f.vy * dt; } }
+  for (const f of G.fx){ f.t -= dt; if (!f.ring && !f.bolt){ f.x += f.vx * dt; f.y += f.vy * dt; } }
   G.fx = G.fx.filter(f => f.t > 0);
   for (const t of G.texts){ t.t -= dt; t.y -= 30 * dt; }
   G.texts = G.texts.filter(t => t.t > 0);
@@ -525,6 +603,21 @@ function draw(){
     const a = p.orbAng + i * 6.283 / p.orbit; ctx.shadowBlur = 14; ctx.shadowColor = '#8ff'; ctx.fillStyle = '#8ff'; poly(p.x + Math.cos(a) * 60, p.y + Math.sin(a) * 60, 10, 3, a + 1.57); ctx.fill(); ctx.shadowBlur = 0;
   }
 
+  for (const m of G.mines){
+    const blink = m.arm > 0 || Math.floor(G.t * 4) % 2;
+    ctx.fillStyle = blink ? '#f64' : '#822'; ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = '#fa8'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 6.283); ctx.stroke();
+  }
+  ctx.shadowBlur = 12; ctx.shadowColor = '#fa4';
+  for (const m of G.missiles){
+    const a = Math.atan2(m.vy, m.vx);
+    ctx.strokeStyle = 'rgba(255,170,70,.5)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(m.x - Math.cos(a) * 18, m.y - Math.sin(a) * 18); ctx.lineTo(m.x, m.y); ctx.stroke();
+    ctx.fillStyle = '#fa4'; poly(m.x, m.y, 7, 3, a); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+  { const nd = p.drone > 0 ? p.drone + p.droneBonus : 0;
+    for (let i = 0; i < nd; i++){ const a = p.droneAng + i * 6.283 / nd, dx0 = p.x + Math.cos(a) * 90, dy0 = p.y + Math.sin(a) * 90;
+      ctx.shadowBlur = 10; ctx.shadowColor = '#8f8'; ctx.fillStyle = '#8f8'; ctx.fillRect(dx0 - 5, dy0 - 5, 10, 10); ctx.fillStyle = '#041'; ctx.fillRect(dx0 - 2, dy0 - 2, 4, 4); ctx.shadowBlur = 0; } }
   // player
   ctx.fillStyle = p.inv > 0 && Math.floor(G.t * 20) % 2 ? '#fff' : '#4ff';
   ctx.shadowBlur = 22; ctx.shadowColor = '#4ff';
@@ -533,7 +626,8 @@ function draw(){
   ctx.strokeStyle = '#4ff'; ctx.lineWidth = 1; ctx.globalAlpha = .3; ctx.beginPath(); ctx.arc(p.x, p.y, p.mag, 0, 6.283); ctx.stroke(); ctx.globalAlpha = 1;
 
   for (const f of G.fx){
-    if (f.ring){ ctx.strokeStyle = `rgba(255,255,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, f.rad * (1 - f.t / f.max), 0, 6.283); ctx.stroke(); }
+    if (f.bolt){ ctx.shadowBlur = 15; ctx.shadowColor = '#8cf'; ctx.strokeStyle = `rgba(170,220,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); f.bolt.forEach((q, i) => { const jx = i ? rnd(-5, 5) : 0, jy = i ? rnd(-5, 5) : 0; ctx[i ? 'lineTo' : 'moveTo'](q.x + jx, q.y + jy); }); ctx.stroke(); ctx.shadowBlur = 0; }
+    else if (f.ring){ ctx.strokeStyle = `rgba(255,255,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, f.rad * (1 - f.t / f.max), 0, 6.283); ctx.stroke(); }
     else { ctx.fillStyle = f.col; ctx.globalAlpha = Math.min(1, f.t * 3); ctx.fillRect(f.x - 3, f.y - 3, 6, 6); ctx.globalAlpha = 1; }
   }
   ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
