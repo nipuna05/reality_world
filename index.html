@@ -62,7 +62,7 @@
   <div id="dailyBox" class="card glitch" style="width:min(92vw,520px);box-sizing:border-box;margin:10px 0;text-align:center"></div>
   <div class="shop" id="shop"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
-  <button id="fs">Fullscreen</button>
+  <div><button id="optMusic">Music: On</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
   <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
@@ -96,9 +96,12 @@
 (() => {
 'use strict';
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-let W, H, DPR = 1, Z = 1, VW, VH;
+// Low-graphics mode: neutralise every glow (shadowBlur is the most expensive canvas effect)
+const _sb = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ctx), 'shadowBlur');
+if (_sb) Object.defineProperty(ctx, 'shadowBlur', { get(){ return _sb.get.call(ctx); }, set(v){ _sb.set.call(ctx, LOWGFX ? 0 : v); } });
+let W, H, DPR = 1, Z = 1, VW, VH, LOWGFX = false;
 function resize(){
-  W = innerWidth; H = innerHeight; DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight; DPR = LOWGFX ? 1 : Math.min(2, window.devicePixelRatio || 1);
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); cv.style.width = W + 'px'; cv.style.height = H + 'px';
   Z = Math.max(.6, Math.min(1, Math.min(W, H) / 620));   // zoom out on small screens so phones see enough of the arena
   VW = W / Z; VH = H / Z;
@@ -129,6 +132,55 @@ const META = [
   { id: 'spd',  name: 'Lag Switch',      desc: '+6% move speed per level',    max: 4, cost: l => 40 + l * 35 },
 ];
 const mlv = id => save.meta[id] || 0;
+
+// ---------- Settings + procedural music ----------
+const settings = save.settings = Object.assign({ music: true, low: ((navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)) ? true : false }, save.settings);
+LOWGFX = !!settings.low; persist(); resize();
+
+let MG = null, NB = null;
+function ac(){ AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); return AC; }
+function mNote(freq, t, dur, type, vol, lp){
+  const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = freq;
+  let out = g; if (lp){ const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; g.connect(f); out = f; }
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g); out.connect(MG); o.start(t); o.stop(t + dur + .05);
+}
+function mKick(t){
+  const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(40, t + .14);
+  g.gain.setValueAtTime(.55, t); g.gain.exponentialRampToValueAtTime(.0001, t + .18); o.connect(g); g.connect(MG); o.start(t); o.stop(t + .2);
+}
+function mNoise(t, dur, vol, hp){
+  const src = AC.createBufferSource(), g = AC.createGain(), f = AC.createBiquadFilter(); src.buffer = NB; f.type = 'highpass'; f.frequency.value = hp;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur); src.connect(f); f.connect(g); g.connect(MG); src.start(t); src.stop(t + dur + .02);
+}
+const MROOT = [55, 43.65, 65.41, 49], MCH = [[0, 3, 7], [0, 4, 7], [0, 4, 7], [0, 4, 7]];   // Am - F - C - G
+const MUS = { timer: null, next: 0, step: 0 };
+function musicIntensity(){ return G ? Math.min(1, G.t / 200 + (G.boss ? .3 : 0) + (G.shift ? .1 : 0)) : 0; }
+function playStep(step, t, inten, spb){
+  const ci = (step >> 2) & 3, s = step % 4, root = MROOT[ci], semi = x => Math.pow(2, x / 12);
+  mNote(root * (s % 2 ? 2 : 1), t, spb * .9, 'sawtooth', .16, 500);
+  if (s === 0) MCH[ci].forEach(x => mNote(root * 4 * semi(x), t, spb * 3.8, 'triangle', .035));
+  if (inten > .1 ? step % 2 === 0 : step % 4 === 0) mKick(t);
+  if (inten > .2 && step % 8 === 4) mNoise(t, .12, .22, 1500);
+  if (inten > .35 && (inten > .7 || step % 2)) mNoise(t, .04, .08, 7000);
+  if (inten > .3){ const tone = MCH[ci][[0, 1, 2, 1][s]], oct = inten > .6 && step % 8 >= 4 ? 2 : 1; mNote(root * 4 * oct * semi(tone), t, spb * .8, 'square', .045, 2200); }
+}
+function musicTick(){
+  if (!AC) return;
+  const silent = muted || !settings.music || !G || G.over || G.manual;
+  if (silent){ MUS.next = Math.max(MUS.next, AC.currentTime + .05); return; }
+  const inten = musicIntensity(), spb = 60 / (100 + inten * 40) / 2;
+  while (MUS.next < AC.currentTime + .25){ playStep(MUS.step, MUS.next, inten, spb); MUS.next += spb; MUS.step++; }
+}
+function musicStart(){
+  try {
+    if (!settings.music || MUS.timer) return;
+    ac(); MG = MG || AC.createGain(); MG.gain.value = .5; MG.connect(AC.destination);
+    if (!NB){ NB = AC.createBuffer(1, Math.floor(AC.sampleRate * .3), AC.sampleRate); const d = NB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    MUS.step = 0; MUS.next = AC.currentTime + .1; MUS.timer = setInterval(musicTick, 50);
+  } catch (e) {}
+}
+function musicStop(){ if (MUS.timer){ clearInterval(MUS.timer); MUS.timer = null; } }
 
 // ---------- Online leaderboard (Supabase REST; disabled until config.js is filled in) ----------
 const LBC = window.RW_CONFIG || {};
@@ -191,7 +243,7 @@ function renderMenu(){
     (LB_ON ? `<button id="lbOpen">Leaderboard</button>` : `<br><small style="opacity:.6">Online leaderboard not configured yet</small>`);
   $('nick').onchange = () => { const v = $('nick').value.trim().replace(/ +/g, ' '); if (validName(v)){ save.name = v; persist(); $('nick').classList.remove('bad'); } else { $('nick').classList.add('bad'); } };
   if (LB_ON) $('lbOpen').onclick = () => { $('lb').classList.add('show'); showBoard(dayKey()); };
-  $('daily').onclick = () => { $('nick').onchange(); $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(true); last = performance.now(); };
+  $('daily').onclick = () => { $('nick').onchange(); $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(true); musicStart(); last = performance.now(); };
   $('bank').textContent = save.shards;
   $('best').textContent = save.best;
   const shop = $('shop'); shop.innerHTML = '';
@@ -393,7 +445,7 @@ function spawnLogic(dt){
 // ---------- Helpers ----------
 function say(text, col){ G.banner = { text, col: col || '#4ff' }; G.bannerT = 3; }
 function floatText(x, y, s, col){ G.texts.push({ x, y, s, col: col || '#fff', t: .7 }); }
-function burst(x, y, col, n){ for (let i = 0; i < n; i++){ const a = vr(0, 6.28), v = vr(40, 160); G.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: rnd(.2, .5), col }); } }
+function burst(x, y, col, n){ if (LOWGFX) n = Math.ceil(n / 2); for (let i = 0; i < n; i++){ const a = vr(0, 6.28), v = vr(40, 160); G.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: rnd(.2, .5), col }); } }
 
 function hurtEnemy(e, dmg){
   e.hp -= dmg; e.flash = .08; if (Math.random() < .3) sfx('hit');
@@ -660,7 +712,7 @@ function levelUp(free){
 
 // ---------- End of run ----------
 function endRun(extracted){
-  if (G.over) return; G.over = true;
+  if (G.over) return; G.over = true; musicStop();
   const banked = extracted ? G.shards : Math.floor(G.shards / 2);
   sfx(extracted ? 'win' : 'hurt');
   let bonus = 0, dtxt = '';
@@ -693,6 +745,10 @@ function endRun(extracted){
   hb.style.display = 'none'; $('end').classList.add('show');
 }
 const hb = $('hb');
+function updateOpts(){ $('optMusic').textContent = 'Music: ' + (settings.music ? 'On' : 'Off'); $('optGfx').textContent = 'Graphics: ' + (LOWGFX ? 'Low' : 'High'); }
+$('optMusic').onclick = () => { settings.music = !settings.music; persist(); updateOpts(); };
+$('optGfx').onclick = () => { LOWGFX = !LOWGFX; settings.low = LOWGFX; persist(); resize(); updateOpts(); };
+updateOpts();
 $('lbToday').onclick = () => showBoard(dayKey()); $('lbYest').onclick = () => showBoard(dayKey(-1)); $('lbClose').onclick = () => $('lb').classList.remove('show');
 $('share').onclick = () => { const txt = G ? G.share : lastShare; const done = () => { $('share').textContent = 'Copied!'; }; try { navigator.clipboard.writeText(txt).then(done, () => { if (navigator.share) navigator.share({ text: txt }); }); } catch (_) { if (navigator.share) navigator.share({ text: txt }); } };
 let lastShare = '';
@@ -706,7 +762,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) doPau
 addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; if (e.key === 'Escape' || e.key.toLowerCase() === 'p'){ G && G.manual ? doResume() : doPause(); } });
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof location !== 'undefined' && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
 $('again').onclick = () => { $('end').classList.remove('show'); hb.style.display = 'none'; G = null; renderMenu(); $('menu').classList.add('show'); };
-$('play').onclick = () => { $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(false); last = performance.now(); };
+$('play').onclick = () => { $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(false); musicStart(); last = performance.now(); };
 
 const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
@@ -732,7 +788,7 @@ function draw(){
   for (let y = Math.floor((p.y - VH / 2) / gs) * gs; y < p.y + VH / 2 + gs; y += gs){ ctx.moveTo(p.x - VW / 2 - gs, y); ctx.lineTo(p.x + VW / 2 + gs, y); }
   ctx.stroke();
   ctx.fillStyle = `hsla(${hue},90%,70%,.5)`;
-  for (let x = Math.floor((p.x - VW / 2) / gs) * gs; x < p.x + VW / 2 + gs; x += gs)
+  if (!LOWGFX) for (let x = Math.floor((p.x - VW / 2) / gs) * gs; x < p.x + VW / 2 + gs; x += gs)
     for (let y = Math.floor((p.y - VH / 2) / gs) * gs; y < p.y + VH / 2 + gs; y += gs) ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
 
   // portal
@@ -756,7 +812,7 @@ function draw(){
     if (big){ ctx.shadowBlur = 25; ctx.shadowColor = t.col; }
     if (t.shape === 'sq'){
       const j = Math.sin(G.t * 30 + e.wob) > .92 ? vr(-3, 3) : 0;   // glitch jitter
-      ctx.fillStyle = 'rgba(0,255,255,.55)'; ctx.fillRect(e.x - e.r - 2 + j, e.y - e.r, e.r * 2, e.r * 2);   // RGB split
+      if (!LOWGFX){ ctx.fillStyle = 'rgba(0,255,255,.55)'; ctx.fillRect(e.x - e.r - 2 + j, e.y - e.r, e.r * 2, e.r * 2); }   // RGB split
       ctx.fillStyle = e.flash > 0 ? '#fff' : t.col; ctx.fillRect(e.x - e.r + j, e.y - e.r, e.r * 2, e.r * 2);
       ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(e.x - e.r * .45 + j, e.y - e.r * .45, e.r * .9, e.r * .9);
       if (e.type === 'tank'){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(e.x - e.r, e.y - e.r, e.r * 2, e.r * 2); }
@@ -820,12 +876,12 @@ function draw(){
       g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.97)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     } else {
       ctx.fillStyle = 'rgba(255,0,255,.05)'; ctx.fillRect(0, 0, W, H);
-      for (let i = 0; i < 3; i++){ ctx.fillStyle = 'rgba(0,255,255,.07)'; ctx.fillRect(0, vr(0, H), W, vr(2, 8)); }
+      if (!LOWGFX) for (let i = 0; i < 3; i++){ ctx.fillStyle = 'rgba(0,255,255,.07)'; ctx.fillRect(0, vr(0, H), W, vr(2, 8)); }
     }
   }
 
-  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .45, W / 2, H / 2, Math.max(W, H) * .75);
-  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,10,.55)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  if (!LOWGFX){ const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .45, W / 2, H / 2, Math.max(W, H) * .75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,10,.55)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H); }
   drawHud();
 }
 

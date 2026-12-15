@@ -53,9 +53,13 @@ How it is protected: the public key can only read the `scores` table. Writes go 
 
 Players choose a nickname (3-16 letters, digits, space, `_ . -`); no accounts or emails are collected. A random player id is stored in the browser to identify your row.
 
+## v7: Music and low-graphics mode
+- Procedural music (WebAudio, no files): an Am-F-C-G loop that gets faster and adds drums, hats and an arpeggio as the run intensifies, and when a boss or Reality Shift is active. Toggle in the menu; the in-game mute button silences it too.
+- Low-graphics mode (menu toggle, auto-enabled on devices with 4 GB of RAM or fewer, or 4 cores or fewer): no glow, vignette or glitch lines, half the particles, and 1x render resolution.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
-- Music, more bosses, low-graphics mode
+- More bosses and enemy types, balance tuning from playtests
 
 ## Sources
 - [From Tarkov to Arc Raiders: extraction shooters](https://www.thestar.com.my/tech/tech-news/2026/04/06/from-tarkov-to-arc-raiders-the-evolving-landscape-of-extraction-shooters)
