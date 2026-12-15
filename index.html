@@ -75,7 +75,7 @@
   <div id="diffDesc" class="sub" style="margin:2px 0 10px;font-size:13px"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
   <div><button id="optMusic">Music: On</button><button id="howBtn">How to Play</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
-  <div class="keys" style="opacity:.35;margin-top:6px">build v10 &middot; tutorial</div>
+  <div class="keys" style="opacity:.35;margin-top:6px">build v11 &middot; new enemies</div>
   <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
@@ -433,6 +433,11 @@ const TYPES = {
   glitch: { r: 11, hp: 14, spd: 70,  dmg: 8,  xp: 1, col: '#f4f', shape: 'sq' },
   runner: { r: 9,  hp: 8,  spd: 125, dmg: 6,  xp: 1, col: '#ff4', shape: 'tri' },
   tank:   { r: 18, hp: 60, spd: 45,  dmg: 16, xp: 4, col: '#f84', shape: 'sq' },
+  spitter:  { r: 10, hp: 12, spd: 60,  dmg: 10, xp: 2, col: '#4af', shape: 'dia',  ai: 'shooter' },            // shoots from range
+  splitter: { r: 15, hp: 34, spd: 55,  dmg: 9,  xp: 2, col: '#8f4', shape: 'hex',  split: true },           // bursts into runners
+  bomber:   { r: 11, hp: 10, spd: 125, dmg: 0,  xp: 2, col: '#f60', shape: 'circ', ai: 'bomber', boom: 22 }, // fuse, then explodes
+  blinker:  { r: 11, hp: 16, spd: 70,  dmg: 10, xp: 2, col: '#c8f', shape: 'star', ai: 'blinker' },          // teleports near you
+  medic:    { r: 12, hp: 28, spd: 55,  dmg: 6,  xp: 5, col: '#4f8', shape: 'plus', ai: 'medic' },            // heals other enemies
   boss:       { r: 48, hp: 2500, spd: 50, dmg: 30, xp: 100, col: '#f0f', shape: 'hex', name: 'PORTAL GUARDIAN' },
   bossFork:   { r: 40, hp: 1800, spd: 60, dmg: 24, xp: 60,  col: '#fa4', shape: 'hex', ai: 'fork',     name: 'FORK BOMB' },       // splits when killed
   bossSent:   { r: 32, hp: 2000, spd: 95, dmg: 18, xp: 60,  col: '#4ff', shape: 'dia', ai: 'sentinel', name: 'NULL SENTINEL' },   // keeps distance, fires bullet patterns
@@ -447,7 +452,7 @@ function spawnEnemy(type, angle){
   const en = {
     type, x: p.x + Math.cos(ang) * d, y: p.y + Math.sin(ang) * d,
     r: t.r, hp: t.hp * scale * weak * G.hpMul, maxHp: t.hp * scale * weak * G.hpMul,
-    spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200) * G.dmgMul, flash: 0, wob: rnd(0, 6.28), flank: type === 'runner' || R() < .3,
+    spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200) * G.dmgMul, flash: 0, wob: rnd(0, 6.28), flank: type === 'runner' || R() < .3, ai: t.ai || null, state: 'chase', st: 0, cd: rnd(.6, 2),
   };
   G.enemies.push(en); return en;
 }
@@ -487,9 +492,65 @@ function bossAI(e, a, dt){
       e.x += Math.cos(e.dashA) * 720 * dt; e.y += Math.sin(e.dashA) * 720 * dt;
       if (e.st <= 0){ e.state = 'chase'; e.st = 2.6; G.shake = Math.max(G.shake, 5); }
     }
+  } else if (e.ai === 'shooter'){
+    const dir = d > 330 ? 1 : d < 240 ? -1 : 0, side = (Math.sin(e.wob) > 0 ? 1 : -1) * (dir === 0 ? .6 : .2);
+    e.x += (Math.cos(a) * dir + Math.cos(a + 1.57) * side) * sp * dt; e.y += (Math.sin(a) * dir + Math.sin(a + 1.57) * side) * sp * dt;
+    e.cd -= dt;
+    if (e.cd <= 0 && d < 520){ e.cd = 2.4; ebullet(e, a, 230); }
+  } else if (e.ai === 'bomber'){
+    if (e.state === 'chase'){
+      e.x += Math.cos(a) * sp * dt; e.y += Math.sin(a) * sp * dt;
+      if (d < 48){ e.state = 'fuse'; e.st = .6; }
+    } else {
+      e.x += Math.cos(a) * sp * .25 * dt; e.y += Math.sin(a) * sp * .25 * dt;
+      e.st -= dt;
+      if (e.st <= 0){
+        G.fx.push({ ring: true, x: e.x, y: e.y, t: .3, max: .3, rad: 80 }); burst(e.x, e.y, '#f60', 14); G.shake = Math.max(G.shake, 4); sfx('kill');
+        if (p.inv <= 0 && Math.hypot(p.x - e.x, p.y - e.y) < 80 + p.r){
+          p.hp -= TYPES[e.type].boom * (1 + G.t / 200) * G.dmgMul * p.taken; p.inv = .5; G.shake = 7; sfx('hurt');
+          if (p.hp <= 0) endRun(false);
+        }
+        e.dead = true;
+      }
+    }
+  } else if (e.ai === 'blinker'){
+    if (e.state === 'chase'){
+      e.x += Math.cos(a) * sp * dt; e.y += Math.sin(a) * sp * dt; e.cd -= dt;
+      if (e.cd <= 0){ e.state = 'tele'; e.st = .5; const an = rnd(0, 6.283), rr = rnd(130, 200); e.tx = p.x + Math.cos(an) * rr; e.ty = p.y + Math.sin(an) * rr; }
+    } else {
+      e.st -= dt;
+      if (e.st <= 0){ e.x = e.tx; e.y = e.ty; e.state = 'chase'; e.cd = 3; burst(e.x, e.y, '#c8f', 6); }
+    }
+  } else if (e.ai === 'medic'){
+    if (d > 340){ e.x += Math.cos(a) * sp * dt; e.y += Math.sin(a) * sp * dt; }
+    e.cd -= dt;
+    if (e.cd <= 0){
+      e.cd = .5;
+      for (const o of G.enemies) if (!o.dead && !o.grp && o !== e && o.hp < o.maxHp && Math.hypot(o.x - e.x, o.y - e.y) < 150) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * .05);
+    }
   }
 }
 
+const TYPE_TIPS = {
+  spitter: 'Spitters (blue diamonds) shoot from a distance. Keep moving to dodge their shots.',
+  splitter: 'Spores (green hexagons) burst into fast runners when killed.',
+  bomber: 'Bombers (orange orbs) rush you and explode after a short fuse. Kill them early or step away!',
+  medic: 'Medics (green crosses) heal nearby enemies. Take them out first!',
+  blinker: 'Blinkers (purple stars) teleport near you. Watch for the purple ring where they will appear.',
+};
+function pickType(t){
+  const pool = [['glitch', 10]];
+  if (t > 30) pool.push(['runner', 4]);
+  if (t > 55) pool.push(['spitter', 2 + t / 120]);
+  if (t > 70) pool.push(['splitter', 2]);
+  if (t > 90) pool.push(['tank', 1.2]);
+  if (t > 100) pool.push(['bomber', 1.8]);
+  if (t > 110) pool.push(['medic', .6]);
+  if (t > 125) pool.push(['blinker', 1.5]);
+  let x = R() * pool.reduce((a, b) => a + b[1], 0);
+  for (const [k, w] of pool){ if ((x -= w) < 0) return k; }
+  return 'glitch';
+}
 function spawnLogic(dt){
   G.spawnCd -= dt;
   const swarm = G.shift && G.shift.id === 'swarm' ? 2 : 1;
@@ -497,7 +558,7 @@ function spawnLogic(dt){
   if (G.spawnCd <= 0 && G.enemies.length < 350){
     G.spawnCd = interval;
     const r = R(), t = G.t;
-    spawnEnemy(t > 90 && r < .12 ? 'tank' : t > 30 && r < .4 ? 'runner' : 'glitch');
+    const ty = pickType(t); spawnEnemy(ty); if (TYPE_TIPS[ty]) tip(ty, TYPE_TIPS[ty]);
   }
   G.packT -= dt;
   if (G.packT <= 0 && !G.portal){
@@ -544,6 +605,10 @@ function killEnemy(e){
   }
   if (e.type === 'elite' || R() < .012 * G.p.luck) G.chests.push({ x: e.x, y: e.y });
   if (e.grp && G.groups[e.grp]){ G.groups[e.grp].x = e.x; G.groups[e.grp].y = e.y; }
+  if (t.split){                                              // Spore bursts into two small runners
+    for (const k of [-1, 1]){ const c = spawnEnemy('runner'); c.x = e.x + k * 14; c.y = e.y; c.r *= .85; c.hp = c.maxHp = c.maxHp * .6; c.flank = false; }
+    burst(e.x, e.y, '#8f4', 8);
+  }
   if (e.ai === 'fork' && e.gen < 2){                       // Fork Bomb splits into two smaller, faster copies
     for (const k of [-1, 1]){
       const c = spawnEnemy(e.type); c.x = e.x + k * 30; c.y = e.y; c.r = e.r * .7; c.hp = c.maxHp = e.maxHp * .4;
@@ -704,13 +769,13 @@ function update(dt){
   for (const e of G.enemies){
     if (e.dead) continue;
     const a = Math.atan2(p.y - e.y, p.x - e.x);
-    if (e.ai) bossAI(e, a, dt);
+    if (e.ai){ bossAI(e, a, dt); if (G.over) return; }
     else {
       const off = e.flank ? Math.sin(G.t * 1.5 + e.wob) * .9 : 0, aa = a + off;
       e.x += Math.cos(aa) * e.spd * G.enemySpd * dt; e.y += Math.sin(aa) * e.spd * G.enemySpd * dt;
     }
     if (e.flash > 0) e.flash -= dt;
-    if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r && p.inv <= 0){
+    if (!e.dead && e.dmg > 0 && Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r && p.inv <= 0){
       p.hp -= e.dmg * (e.state === 'dash' ? 1.5 : 1) * p.taken; p.inv = .5; G.shake = 6; sfx('hurt');
       burst(p.x, p.y, '#f66', 6);
       if (p.hp <= 0){ endRun(false); return; }
@@ -955,6 +1020,10 @@ function draw(){
     ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + Math.cos(e.dashA) * 432, e.y + Math.sin(e.dashA) * 432); ctx.stroke();
   }
   for (const e of G.enemies){
+    if (e.ai === 'medic'){ ctx.strokeStyle = 'rgba(80,255,140,.22)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(e.x, e.y, 150, 0, 6.283); ctx.stroke(); }
+    else if (e.ai === 'blinker' && e.state === 'tele'){ ctx.strokeStyle = 'rgba(200,130,255,.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(e.tx, e.ty, 16 + 8 * Math.sin(G.t * 30), 0, 6.283); ctx.stroke(); }
+  }
+  for (const e of G.enemies){
     const t = TYPES[e.type];
     const face = Math.atan2(p.y - e.y, p.x - e.x), big = e.type === 'elite' || e.isBoss || !!e.grp;
     if (big){ ctx.shadowBlur = 25; ctx.shadowColor = t.col; }
@@ -965,10 +1034,21 @@ function draw(){
       ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(e.x - e.r * .45 + j, e.y - e.r * .45, e.r * .9, e.r * .9);
       if (e.type === 'tank'){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(e.x - e.r, e.y - e.r, e.r * 2, e.r * 2); }
     } else {
-      ctx.fillStyle = e.flash > 0 ? '#fff' : t.col;
-      poly(e.x, e.y, e.r, t.shape === 'tri' ? 3 : t.shape === 'dia' ? 4 : 6, t.shape === 'tri' ? (e.ai === 'charger' && e.state !== 'chase' ? e.dashA : face) : G.t);
-      ctx.fill();
-      if (t.shape !== 'tri'){ ctx.fillStyle = 'rgba(0,0,0,.4)'; poly(e.x, e.y, e.r * .55, 6, -G.t * 1.5); ctx.fill(); }
+      ctx.fillStyle = e.flash > 0 ? '#fff' : (e.ai === 'bomber' && e.state === 'fuse' && Math.floor(G.t * 14) % 2 ? '#fff' : t.col);
+      if (t.shape === 'circ'){
+        const rr = e.r * (e.state === 'fuse' ? 1 + .25 * Math.sin(G.t * 40) : 1);
+        ctx.beginPath(); ctx.arc(e.x, e.y, rr, 0, 6.283); ctx.fill(); ctx.fillStyle = '#400'; ctx.beginPath(); ctx.arc(e.x, e.y, rr * .4, 0, 6.283); ctx.fill();
+      } else if (t.shape === 'plus'){
+        const w = e.r * .38; ctx.fillRect(e.x - w, e.y - e.r, w * 2, e.r * 2); ctx.fillRect(e.x - e.r, e.y - w, e.r * 2, w * 2);
+      } else if (t.shape === 'star'){
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++){ const rr = i % 2 ? e.r * .5 : e.r, an = G.t * 3 + i * .6283; ctx[i ? 'lineTo' : 'moveTo'](e.x + Math.cos(an) * rr, e.y + Math.sin(an) * rr); }
+        ctx.closePath(); ctx.fill();
+      } else {
+        poly(e.x, e.y, e.r, t.shape === 'tri' ? 3 : t.shape === 'dia' ? 4 : 6, t.shape === 'tri' ? (e.ai === 'charger' && e.state !== 'chase' ? e.dashA : face) : G.t);
+        ctx.fill();
+        if (t.shape !== 'tri'){ ctx.fillStyle = 'rgba(0,0,0,.4)'; poly(e.x, e.y, e.r * .55, 6, -G.t * 1.5); ctx.fill(); }
+      }
     }
     if (big) ctx.shadowBlur = 0;
     if (e.type === 'elite' || e.type === 'tank'){ ctx.fillStyle = '#300'; ctx.fillRect(e.x - e.r, e.y - e.r - 8, e.r * 2, 4); ctx.fillStyle = '#f55'; ctx.fillRect(e.x - e.r, e.y - e.r - 8, e.r * 2 * Math.max(0, e.hp / e.maxHp), 4); }

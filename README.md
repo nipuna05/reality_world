@@ -73,9 +73,20 @@ Easy, Normal, Hard and Nightmare (menu selector, saved). They scale enemy HP, da
 - The level-up screen explains SYNERGY and GLITCH cards.
 - Fixed a negative time step on the first frame of a run.
 
+## v11: More enemy types
+| Enemy | Looks like | Behaviour | Appears |
+|---|---|---|---|
+| Spitter | blue diamond | keeps its distance and shoots aimed bullets | 0:55 |
+| Spore | green hexagon | bursts into two fast runners when killed | 1:10 |
+| Bomber | orange orb | rushes you, then explodes after a short fuse (kill it early) | 1:40 |
+| Medic | green cross | heals nearby enemies; kill it first | 1:50 |
+| Blinker | purple star | teleports near you (a purple ring shows where) | 2:05 |
+
+Each type gets a one-time hint the first time it spawns.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
-- More enemy types, balance tuning from playtests
+- Balance tuning from playtests, more weapons
 
 ## Sources
 - [From Tarkov to Arc Raiders: extraction shooters](https://www.thestar.com.my/tech/tech-news/2026/04/06/from-tarkov-to-arc-raiders-the-evolving-landscape-of-extraction-shooters)
