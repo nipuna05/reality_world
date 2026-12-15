@@ -469,11 +469,14 @@ function draw(){
 
   // grid; hue drifts with time = "reality" slowly degrading
   const gs = 80, hue = (G.t * 4) % 360, glitchy = G.shift ? 1 : 0;
-  ctx.strokeStyle = `hsla(${hue},60%,40%,${glitchy ? .35 : .15})`; ctx.lineWidth = 1;
+  ctx.strokeStyle = `hsla(${hue},70%,45%,${glitchy ? .45 : .28})`; ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = Math.floor((p.x - W / 2) / gs) * gs; x < p.x + W / 2 + gs; x += gs){ ctx.moveTo(x, p.y - H / 2 - gs); ctx.lineTo(x, p.y + H / 2 + gs); }
   for (let y = Math.floor((p.y - H / 2) / gs) * gs; y < p.y + H / 2 + gs; y += gs){ ctx.moveTo(p.x - W / 2 - gs, y); ctx.lineTo(p.x + W / 2 + gs, y); }
   ctx.stroke();
+  ctx.fillStyle = `hsla(${hue},90%,70%,.5)`;
+  for (let x = Math.floor((p.x - W / 2) / gs) * gs; x < p.x + W / 2 + gs; x += gs)
+    for (let y = Math.floor((p.y - H / 2) / gs) * gs; y < p.y + H / 2 + gs; y += gs) ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
 
   // portal
   if (G.portal){
@@ -484,35 +487,54 @@ function draw(){
     if (G.hold > 0){ ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(q.x, q.y, q.r + 12, -1.57, -1.57 + 6.283 * G.hold / EXTRACT_HOLD); ctx.stroke(); }
   }
 
-  for (const g of G.gems){ ctx.fillStyle = '#4ff'; poly(g.x, g.y, 5, 4, .78); ctx.fill(); }
-  for (const l of G.loot){ ctx.fillStyle = '#fc4'; poly(l.x, l.y, 6, 6, 0); ctx.fill(); }
+  ctx.shadowBlur = 10;
+  ctx.shadowColor = '#4ff'; ctx.fillStyle = '#4ff'; for (const g of G.gems){ poly(g.x, g.y, 5, 4, G.t * 2); ctx.fill(); }
+  ctx.shadowColor = '#fc4'; ctx.fillStyle = '#fc4'; for (const l of G.loot){ poly(l.x, l.y, 6 + Math.sin(G.t * 8 + l.x) * 1.2, 6, G.t); ctx.fill(); }
+  ctx.shadowBlur = 0;
   for (const c of G.chests){ ctx.fillStyle = '#c82'; ctx.fillRect(c.x - 12, c.y - 9, 24, 18); ctx.strokeStyle = '#fc4'; ctx.lineWidth = 2; ctx.strokeRect(c.x - 12, c.y - 9, 24, 18); }
 
   for (const e of G.enemies){
     const t = TYPES[e.type];
-    ctx.fillStyle = e.flash > 0 ? '#fff' : t.col;
-    if (t.shape === 'sq') ctx.fillRect(e.x - e.r, e.y - e.r, e.r * 2, e.r * 2);
-    else poly(e.x, e.y, e.r, t.shape === 'tri' ? 3 : 6, G.t * (e.type === 'elite' ? 1 : 0));
-    if (t.shape !== 'sq') ctx.fill();
+    const face = Math.atan2(p.y - e.y, p.x - e.x), big = e.type === 'elite' || e.type === 'boss';
+    if (big){ ctx.shadowBlur = 25; ctx.shadowColor = t.col; }
+    if (t.shape === 'sq'){
+      const j = Math.sin(G.t * 30 + e.wob) > .92 ? rnd(-3, 3) : 0;   // glitch jitter
+      ctx.fillStyle = 'rgba(0,255,255,.55)'; ctx.fillRect(e.x - e.r - 2 + j, e.y - e.r, e.r * 2, e.r * 2);   // RGB split
+      ctx.fillStyle = e.flash > 0 ? '#fff' : t.col; ctx.fillRect(e.x - e.r + j, e.y - e.r, e.r * 2, e.r * 2);
+      ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(e.x - e.r * .45 + j, e.y - e.r * .45, e.r * .9, e.r * .9);
+      if (e.type === 'tank'){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(e.x - e.r, e.y - e.r, e.r * 2, e.r * 2); }
+    } else {
+      ctx.fillStyle = e.flash > 0 ? '#fff' : t.col;
+      poly(e.x, e.y, e.r, t.shape === 'tri' ? 3 : 6, t.shape === 'tri' ? face : G.t);
+      ctx.fill();
+      if (t.shape !== 'tri'){ ctx.fillStyle = 'rgba(0,0,0,.4)'; poly(e.x, e.y, e.r * .55, 6, -G.t * 1.5); ctx.fill(); }
+    }
+    if (big) ctx.shadowBlur = 0;
     if (e.type === 'elite' || e.type === 'tank'){ ctx.fillStyle = '#300'; ctx.fillRect(e.x - e.r, e.y - e.r - 8, e.r * 2, 4); ctx.fillStyle = '#f55'; ctx.fillRect(e.x - e.r, e.y - e.r - 8, e.r * 2 * Math.max(0, e.hp / e.maxHp), 4); }
   }
 
-  ctx.fillStyle = '#fff';
-  for (const s of G.shots){ ctx.beginPath(); ctx.arc(s.x, s.y, 4, 0, 6.283); ctx.fill(); }
+  ctx.shadowBlur = 12; ctx.shadowColor = '#8ff'; ctx.lineCap = 'round';
+  for (const s of G.shots){
+    ctx.strokeStyle = 'rgba(140,255,255,.55)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(s.x - s.vx * .045, s.y - s.vy * .045); ctx.lineTo(s.x, s.y); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(s.x, s.y, 4, 0, 6.283); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
 
   // orbit blades
   if (p.orbit > 0) for (let i = 0; i < p.orbit; i++){
-    const a = p.orbAng + i * 6.283 / p.orbit; ctx.fillStyle = '#8ff'; poly(p.x + Math.cos(a) * 60, p.y + Math.sin(a) * 60, 9, 3, a); ctx.fill();
+    const a = p.orbAng + i * 6.283 / p.orbit; ctx.shadowBlur = 14; ctx.shadowColor = '#8ff'; ctx.fillStyle = '#8ff'; poly(p.x + Math.cos(a) * 60, p.y + Math.sin(a) * 60, 10, 3, a + 1.57); ctx.fill(); ctx.shadowBlur = 0;
   }
 
   // player
   ctx.fillStyle = p.inv > 0 && Math.floor(G.t * 20) % 2 ? '#fff' : '#4ff';
+  ctx.shadowBlur = 22; ctx.shadowColor = '#4ff';
   ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
+  ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * .4, 0, 6.283); ctx.fill();
   ctx.strokeStyle = '#4ff'; ctx.lineWidth = 1; ctx.globalAlpha = .3; ctx.beginPath(); ctx.arc(p.x, p.y, p.mag, 0, 6.283); ctx.stroke(); ctx.globalAlpha = 1;
 
   for (const f of G.fx){
     if (f.ring){ ctx.strokeStyle = `rgba(255,255,255,${f.t / f.max})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, f.rad * (1 - f.t / f.max), 0, 6.283); ctx.stroke(); }
-    else { ctx.fillStyle = f.col; ctx.globalAlpha = Math.min(1, f.t * 3); ctx.fillRect(f.x - 2, f.y - 2, 4, 4); ctx.globalAlpha = 1; }
+    else { ctx.fillStyle = f.col; ctx.globalAlpha = Math.min(1, f.t * 3); ctx.fillRect(f.x - 3, f.y - 3, 6, 6); ctx.globalAlpha = 1; }
   }
   ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
   for (const t of G.texts){ ctx.fillStyle = t.col; ctx.globalAlpha = Math.min(1, t.t * 2); ctx.fillText(t.s, t.x, t.y); ctx.globalAlpha = 1; }
@@ -529,6 +551,8 @@ function draw(){
     }
   }
 
+  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .45, W / 2, H / 2, Math.max(W, H) * .75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,10,.55)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
   drawHud();
 }
 
