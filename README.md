@@ -102,6 +102,10 @@ Pick a character in the menu (normal runs only; the daily challenge always uses 
 | Trapper | 150 | Proximity Mines | +25% pickup range, +15% mine damage; -10% HP |
 | Hacker | 200 | Arc Lightning | +20% XP, +10% lightning damage; -15% HP |
 
+## v14: Faster movement + dash (player feedback)
+- Base move speed raised about 13% (190 to 215); the Hotfix Boots card is now +12%.
+- **Dash**: Space / Shift on desktop, or the on-screen **DASH** button on phones. A quick 0.18 s burst (about 3.4x speed) with brief invulnerability, 2.8 s cooldown, shown as a meter under the XP bar.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
 - Balance tuning from playtests, boss rush mode, class-specific cards

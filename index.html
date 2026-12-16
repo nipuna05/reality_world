@@ -24,6 +24,7 @@
   .ov>:first-child{margin-top:auto}.ov>:last-child{margin-bottom:auto}
   .ov.show{display:flex}
   .hb{position:fixed;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));display:none;gap:6px;z-index:2}
+  .dash{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(28px,env(safe-area-inset-bottom));width:88px;height:88px;border-radius:50%;display:none;z-index:2;margin:0;padding:0;font-weight:bold;font-size:14px;background:rgba(20,50,70,.75);border:2px solid #4ff;touch-action:none}
   .hb button{width:44px;height:44px;padding:0;margin:0;font-size:20px;border-radius:50%;background:rgba(20,20,45,.7)}
   @media (max-width:600px){
     h1{font-size:30px;letter-spacing:2px}
@@ -63,6 +64,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<button id="dashBtn" class="dash" aria-label="Dash">DASH</button>
 <div class="hb" id="hb"><button id="muteBtn" aria-label="Mute">&#128266;</button><button id="pauseBtn" aria-label="Pause">&#10074;&#10074;</button></div>
 
 <div id="menu" class="ov show">
@@ -80,7 +82,7 @@
   <div id="diffDesc" class="sub" style="margin:2px 0 10px;font-size:13px"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
   <div><button id="optMusic">Music: On</button><button id="achBtn">Achievements</button><button id="howBtn">How to Play</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
-  <div class="keys" style="opacity:.35;margin-top:6px">build v13 &middot; character classes</div>
+  <div class="keys" style="opacity:.35;margin-top:6px">build v14 &middot; dash + faster movement</div>
   <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
@@ -315,7 +317,7 @@ function renderMenu(){
     (LB_ON ? `<button id="lbOpen">Leaderboard</button>` : `<br><small style="opacity:.6">Online leaderboard not configured yet</small>`);
   $('nick').onchange = () => { const v = $('nick').value.trim().replace(/ +/g, ' '); if (validName(v)){ save.name = v; persist(); $('nick').classList.remove('bad'); } else { $('nick').classList.add('bad'); } };
   if (LB_ON) $('lbOpen').onclick = () => { $('lb').classList.add('show'); showBoard(dayKey()); };
-  $('daily').onclick = () => { $('nick').onchange(); $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(true); musicStart(); last = performance.now(); };
+  $('daily').onclick = () => { $('nick').onchange(); $('menu').classList.remove('show'); showHud(true); newGame(true); musicStart(); last = performance.now(); };
   $('bank').textContent = save.shards;
   $('best').textContent = save.best;
   const shop = $('shop'); shop.innerHTML = '';
@@ -337,7 +339,7 @@ const CARDS = [
   { id: 'multi',  name: 'Fork Process',   desc: '+1 pulse projectile',            rar: 'common', max: 5, apply: p => p.proj++ },
   { id: 'dmg',    name: 'Overclock',      desc: '+20% damage',                    rar: 'common', max: 8, apply: p => p.dmg *= 1.2 },
   { id: 'rate',   name: 'Rapid Cycle',    desc: '+18% fire rate',                 rar: 'common', max: 8, apply: p => p.rate *= 1.18 },
-  { id: 'spd',    name: 'Hotfix Boots',   desc: '+10% move speed',                rar: 'common', max: 5, apply: p => p.spd *= 1.1 },
+  { id: 'spd',    name: 'Hotfix Boots',   desc: '+12% move speed',                rar: 'common', max: 5, apply: p => p.spd *= 1.12 },
   { id: 'hp',     name: 'Backup Drive',   desc: '+25 max HP and heal 25',         rar: 'common', max: 6, apply: p => { p.maxHp += 25; p.hp = Math.min(p.maxHp, p.hp + 25); } },
   { id: 'mag',    name: 'Magnet Field',   desc: '+35% pickup range',              rar: 'common', max: 5, apply: p => p.mag *= 1.35 },
   { id: 'luck',   name: 'Loot Table Hack',desc: '+20% shard drops, better chests',rar: 'rare',   max: 5, apply: p => p.luck *= 1.2 },
@@ -456,7 +458,8 @@ const dscore = (banked, kills, t, extracted) => banked * 10 + kills * 2 + Math.f
 // ---------- Game state ----------
 let G = null;
 const keys = {};
-addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; keys[e.key.toLowerCase()] = true; });
+let wantDash = false;
+addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; if (e.key === ' ') e.preventDefault(); keys[e.key.toLowerCase()] = true; });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 const touch = { id: null, on: false, sx: 0, sy: 0, x: 0, y: 0 };
 cv.addEventListener('pointerdown', e => {
@@ -481,12 +484,13 @@ function newGame(daily){
   const p = {
     x: 0, y: 0, r: 12,
     maxHp: 100 + ml('hp') * 15, hp: 0,
-    spd: 190 * (1 + ml('spd') * .06),
+    spd: 215 * (1 + ml('spd') * .06),   // base move speed (raised from 190 after player feedback)
     dmg: 10 * (1 + ml('dmg') * .1), rate: 2, proj: 1, pierce: 0,
     mag: 70 * (1 + ml('mag') * .25), luck: 1 + ml('luck') * .12,
     orbit: 0, nova: 0, regen: 0, xpMul: 1, taken: 1,
     xp: 0, lvl: 1, next: 5, cd: 0, novaCd: 4, orbAng: 0, inv: 0, comboCap: 3, failsafe: false,
     chain: 0, chainCd: 2, chainJ: 0, chainDmg: 1, missile: 0, missCd: 2, missBonus: 0, mine: 0, mineCd: 3, mineRad: 1, mineDmg: 1, drone: 0, droneBonus: 0, droneRate: 1, droneCd: 0, droneAng: 0,
+    fx: 1, fy: 0, ddx: 1, ddy: 0, dashT: 0, dashCd: 0,
     beam: 0, beamCd: 2, beamW: 1, beamRate: 1, beamDmg: 1, well: 0, wellCd: 3, wellDur: 3, wellDmg: 1, shieldLv: 0, shield: 0, shieldBonus: 0, shieldCd: 8, shieldRate: 1,
   };
   C.apply(p);
@@ -712,6 +716,7 @@ function update(dt){
   if (G.bannerT > 0) G.bannerT -= dt;
   if (G.tip) G.tip.t -= dt;
   achTick();
+  if (G.t > 9) tip('dash', 'Press SPACE or SHIFT (or the DASH button on phones) to dash: a quick burst of speed with brief invulnerability. Recharges in about 3 seconds.');
   if (G.t > 1.5) tip('move', 'Move with WASD / arrows or by dragging. Your weapon fires automatically - just keep moving and stay alive.');
   if (G.p.hp < G.p.maxHp * .3) tip('hp', 'Low HP! Keep moving away from enemies. Dying still banks half your loot, and Backup Drive / Self Repair cards help.');
   if (G.comboT > 0){ G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
@@ -731,7 +736,16 @@ function update(dt){
   const m = Math.hypot(dx, dy); if (m > 1){ dx /= m; dy /= m; }
   if (G.shift && G.shift.id === 'mirror'){ dx = -dx; dy = -dy; }
   const sp = p.spd * (G.shift && G.shift.id === 'lowg' ? 1.4 : 1);
-  p.x += dx * sp * dt; p.y += dy * sp * dt;
+  if (dx || dy){ p.fx = dx; p.fy = dy; }
+  p.dashCd = Math.max(0, p.dashCd - dt);
+  if ((keys[' '] || keys['shift'] || wantDash) && p.dashCd <= 0 && p.dashT <= 0){
+    const fl = Math.hypot(p.fx, p.fy) || 1; p.ddx = p.fx / fl; p.ddy = p.fy / fl; p.dashT = .18; p.dashCd = 2.8; sfx('hit');
+  }
+  wantDash = false;
+  if (p.dashT > 0){                                               // dash: short, fast burst with brief invulnerability
+    p.dashT -= dt; p.x += p.ddx * sp * 3.4 * dt; p.y += p.ddy * sp * 3.4 * dt; p.inv = Math.max(p.inv, .12);
+    G.fx.push({ x: p.x, y: p.y, vx: 0, vy: 0, t: .25, col: '#4ff' });
+  } else { p.x += dx * sp * dt; p.y += dy * sp * dt; }
   p.hp = Math.min(p.maxHp, p.hp + p.regen * dt);
   if (p.inv > 0) p.inv -= dt;
 
@@ -1042,9 +1056,11 @@ function endRun(extracted){
   $('endTitle').style.color = extracted ? '#4f8' : '#f55';
   $('endText').innerHTML = `Time ${fmt(G.t)} &middot; Level ${G.p.lvl} &middot; Kills ${G.kills}<br>` +
     `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}` + (G.shardMul !== 1 ? ` &middot; ${G.diffName} bonus x${G.shardMul}` : '') + dtxt + (G.achNew ? '<br><b style="color:#fc4">Achievements unlocked: ' + G.achNew.map(a => a.name + ' (+' + a.reward + ')').join(', ') + '</b>' : '');
-  hb.style.display = 'none'; $('end').classList.add('show');
+  showHud(false); $('end').classList.add('show');
 }
 const hb = $('hb');
+function showHud(on){ hb.style.display = on ? 'flex' : 'none'; $('dashBtn').style.display = on ? 'block' : 'none'; }
+$('dashBtn').onpointerdown = e => { e.preventDefault(); wantDash = true; };
 function updateOpts(){ $('optMusic').textContent = 'Music: ' + (settings.music ? 'On' : 'Off'); $('optGfx').textContent = 'Graphics: ' + (LOWGFX ? 'Low' : 'High'); }
 $('optMusic').onclick = () => { settings.music = !settings.music; persist(); updateOpts(); };
 $('optGfx').onclick = () => { LOWGFX = !LOWGFX; settings.low = LOWGFX; persist(); resize(); updateOpts(); };
@@ -1081,7 +1097,7 @@ renderCls();
 
 // ---------- Tutorial ----------
 const HOW = [
-  { t: '1/4  Move and fight', h: 'Drag anywhere on the screen (or use <b>WASD / arrow keys</b>) to move. Your weapon fires <b>automatically</b> at the nearest enemy, so your job is to <b>stay alive and keep moving</b>.<br><br>Enemies hurt you on contact. Killing them drops <b style="color:#4ff">cyan XP gems</b> and <b style="color:#fc4">gold shards</b> (loot). Walk over them to collect.' },
+  { t: '1/4  Move and fight', h: 'Drag anywhere on the screen (or use <b>WASD / arrow keys</b>) to move. Your weapon fires <b>automatically</b> at the nearest enemy, so your job is to <b>stay alive and keep moving</b>. Press <b>Space / Shift</b> (or the <b>DASH</b> button on phones) to <b>dash</b> through danger with brief invulnerability.<br><br>Enemies hurt you on contact. Killing them drops <b style="color:#4ff">cyan XP gems</b> and <b style="color:#fc4">gold shards</b> (loot). Walk over them to collect.' },
   { t: '2/4  Level up with cards', h: 'Fill the XP bar to level up, then pick <b>1 of 3 cards</b>: new weapons (lightning, missiles, mines, drones), stat boosts, and risky <b style="color:#f4f">GLITCH</b> cards that are powerful but have a drawback.<br><br>Own two matching cards and a <b style="color:#fc4">SYNERGY</b> bonus fires. Cards that would complete one are flagged for you.' },
   { t: '3/4  Loot and extraction', h: 'Gold shards are your <b>loot</b>, but it is only safe once <b>banked</b>.<br><br>At <b>4:00</b> a portal opens, guarded by a boss. Kill the boss, then stand in the <b style="color:#4f8">green ring for 3 seconds</b> to <b>extract: bank 100%</b>. If you die, you bank only <b>50%</b>.<br><br>Banked shards buy permanent upgrades in the menu.' },
   { t: '4/4  Chaos and challenges', h: 'Chain kills to build a <b style="color:#f4f">combo</b> that boosts loot. Every ~55 s a <b>Reality Shift</b> bends the rules (mirrored controls, blackout...). Mini-bosses appear at 1:15 and 2:30 and drop a bonus chest.<br><br>The <b style="color:#fc4">Daily Challenge</b> is the same for everyone and has an online leaderboard. Choose a character and difficulty in the menu. Good luck!' },
@@ -1118,8 +1134,8 @@ $('fs').onclick = () => { const d = document.documentElement; try { (d.requestFu
 document.addEventListener('visibilitychange', () => { if (document.hidden) doPause(); });
 addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; if (e.key === 'Escape' || e.key.toLowerCase() === 'p'){ G && G.manual ? doResume() : doPause(); } });
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof location !== 'undefined' && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
-$('again').onclick = () => { $('end').classList.remove('show'); hb.style.display = 'none'; G = null; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); renderMenu(); $('menu').classList.add('show'); };
-$('play').onclick = () => { $('menu').classList.remove('show'); hb.style.display = 'flex'; newGame(false); musicStart(); last = performance.now(); };
+$('again').onclick = () => { $('end').classList.remove('show'); showHud(false); G = null; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); renderMenu(); $('menu').classList.add('show'); };
+$('play').onclick = () => { $('menu').classList.remove('show'); showHud(true); newGame(false); musicStart(); last = performance.now(); };
 
 const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
@@ -1287,9 +1303,11 @@ function drawHud(){
   // XP bar
   ctx.fillStyle = '#222'; ctx.fillRect(16, 34, 220, 8);
   ctx.fillStyle = '#4ff'; ctx.fillRect(16, 34, 220 * Math.min(1, p.xp / p.next), 8);
-  ctx.fillStyle = '#fff'; ctx.fillText(`Lv ${p.lvl}   Kills ${G.kills}`, 16, 62);
-  ctx.fillStyle = '#fc4'; ctx.fillText(`Shards ${G.shards}  (at risk: die = lose half)`, 16, 80);
-  if (G.combo > 1){ ctx.fillStyle = '#f4f'; ctx.font = 'bold 16px system-ui'; ctx.fillText(`COMBO ${G.combo}  x${Math.min(p.comboCap, 1 + G.combo / 60).toFixed(2)} loot`, 16, 100); ctx.fillStyle = '#522'; ctx.fillRect(16, 106, 140, 4); ctx.fillStyle = '#f4f'; ctx.fillRect(16, 106, 140 * G.comboT / 2, 4); }
+  ctx.fillStyle = '#222'; ctx.fillRect(16, 46, 110, 5); ctx.fillStyle = p.dashCd <= 0 ? '#4f8' : '#478'; ctx.fillRect(16, 46, 110 * (1 - Math.min(1, p.dashCd / 2.8)), 5);
+  ctx.font = '10px system-ui'; ctx.fillStyle = p.dashCd <= 0 ? '#4f8' : '#889'; ctx.fillText(p.dashCd <= 0 ? 'DASH READY (Space / Shift)' : 'dash...', 132, 52); ctx.font = '14px system-ui';
+  ctx.fillStyle = '#fff'; ctx.fillText(`Lv ${p.lvl}   Kills ${G.kills}`, 16, 66);
+  ctx.fillStyle = '#fc4'; ctx.fillText(`Shards ${G.shards}  (at risk: die = lose half)`, 16, 84);
+  if (G.combo > 1){ ctx.fillStyle = '#f4f'; ctx.font = 'bold 16px system-ui'; ctx.fillText(`COMBO ${G.combo}  x${Math.min(p.comboCap, 1 + G.combo / 60).toFixed(2)} loot`, 16, 104); ctx.fillStyle = '#522'; ctx.fillRect(16, 110, 140, 4); ctx.fillStyle = '#f4f'; ctx.fillRect(16, 110, 140 * G.comboT / 2, 4); }
   { const k = G.groups.g ? 'g' : G.groups.m ? 'm' : null;
     if (k){
       const gr = G.groups[k]; let hp = 0; for (const e of G.enemies) if (!e.dead && e.grp === k) hp += e.hp;
@@ -1306,7 +1324,7 @@ function drawHud(){
     const a = Math.atan2(G.portal.y - p.y, G.portal.x - p.x), ax = W / 2 + Math.cos(a) * 90 * Z, ay = H / 2 + Math.sin(a) * 90 * Z;
     ctx.fillStyle = '#4f8'; poly(ax, ay, 12, 3, a); ctx.fill();
   }
-  if (G.daily){ ctx.textAlign = 'left'; ctx.fillStyle = '#fc4'; ctx.font = 'bold 12px system-ui'; ctx.fillText('DAILY ' + G.daily.key + '  |  score ~' + dscore(G.shards, G.kills, G.t, false), 16, 124); }
+  if (G.daily){ ctx.textAlign = 'left'; ctx.fillStyle = '#fc4'; ctx.font = 'bold 12px system-ui'; ctx.fillText('DAILY ' + G.daily.key + '  |  score ~' + dscore(G.shards, G.kills, G.t, false), 16, 128); }
   // floating touch joystick
   if (touch.on){
     const dx = touch.x - touch.sx, dy = touch.y - touch.sy, m = Math.hypot(dx, dy), k = m > 55 ? 55 / m : 1;
