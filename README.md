@@ -106,6 +106,9 @@ Pick a character in the menu (normal runs only; the daily challenge always uses 
 - Base move speed raised about 13% (190 to 215); the Hotfix Boots card is now +12%.
 - **Dash**: Space / Shift on desktop, or the on-screen **DASH** button on phones. A quick 0.18 s burst (about 3.4x speed) with brief invulnerability, 2.8 s cooldown, shown as a meter under the XP bar.
 
+## v15: Boss Rush
+A separate menu mode (purple **BOSS RUSH** button). 8 boss waves back to back (Fork Bomb, Null Sentinel, Segfault, Portal Guardian, then again, tougher each time) with a light trickle of minions. Each cleared wave drops a chest (free card pick), heals 30% and banks bonus shards. Clearing all 8 counts as extracting (100% banked) and unlocks the *Rush hour* achievement. Own best score is saved locally (waves x100 + kills + 500 for a full clear + banked shards). Your class, difficulty and permanent upgrades all apply.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
 - Balance tuning from playtests, boss rush mode, class-specific cards

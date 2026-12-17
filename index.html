@@ -81,8 +81,9 @@
   <div id="diffRow"></div>
   <div id="diffDesc" class="sub" style="margin:2px 0 10px;font-size:13px"></div>
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
+  <button id="rush" style="font-size:16px;padding:12px 22px;border-color:#f4f">BOSS RUSH</button><div class="sub" id="rushInfo" style="font-size:12px;margin:2px 0 6px"></div>
   <div><button id="optMusic">Music: On</button><button id="achBtn">Achievements</button><button id="howBtn">How to Play</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
-  <div class="keys" style="opacity:.35;margin-top:6px">build v14 &middot; dash + faster movement</div>
+  <div class="keys" style="opacity:.35;margin-top:6px">build v15 &middot; boss rush</div>
   <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
@@ -170,6 +171,7 @@ const mlv = id => save.meta[id] || 0;
 // ---------- Settings + procedural music ----------
 const ACH = [
   { id: 'extract',  name: 'Made it out',        desc: 'Extract successfully once',                 reward: 50 },
+  { id: 'rush',     name: 'Rush hour',          desc: 'Clear all 8 waves of Boss Rush',            reward: 120 },
   { id: 'daily',    name: 'Daily driver',       desc: 'Extract in a daily challenge',              reward: 50 },
   { id: 'streak3',  name: 'On a roll',          desc: 'Reach a 3-day daily streak',                reward: 75 },
   { id: 'nightmare',name: 'Nightmare fuel',     desc: 'Extract on Nightmare difficulty',           reward: 150 },
@@ -318,6 +320,7 @@ function renderMenu(){
   $('nick').onchange = () => { const v = $('nick').value.trim().replace(/ +/g, ' '); if (validName(v)){ save.name = v; persist(); $('nick').classList.remove('bad'); } else { $('nick').classList.add('bad'); } };
   if (LB_ON) $('lbOpen').onclick = () => { $('lb').classList.add('show'); showBoard(dayKey()); };
   $('daily').onclick = () => { $('nick').onchange(); $('menu').classList.remove('show'); showHud(true); newGame(true); musicStart(); last = performance.now(); };
+  $('rushInfo').textContent = 'Boss Rush: 8 waves of bosses - best score ' + (save.rushBest || 0);
   $('bank').textContent = save.shards;
   $('best').textContent = save.best;
   const shop = $('shop'); shop.innerHTML = '';
@@ -475,7 +478,7 @@ cv.addEventListener('contextmenu', e => e.preventDefault());
 const EXTRACT_AT = 240;   // seconds until the portal opens
 const EXTRACT_HOLD = 3;   // seconds to stand in it
 
-function newGame(daily){
+function newGame(daily, rush){
   const cfg = daily ? dailyCfg(dayKey()) : null;
   const dk = daily ? 'normal' : (DIFFS[settings.diff] ? settings.diff : 'normal'), D = DIFFS[dk];
   const ck = daily ? 'drifter' : (CLASSES[settings.cls] && save.classes[settings.cls] ? settings.cls : 'drifter'), C = CLASSES[ck];
@@ -499,9 +502,10 @@ function newGame(daily){
     p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
     spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
     enemySpd: D.spd, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
-    portal: null, daily: cfg, diff: dk, diffName: daily ? 'Daily' : D.name, clsName: C.name, shardMul: D.shards, dmgMul: D.dmg, spawnMul: D.spawn, hpMul: D.hp, extractAt: EXTRACT_AT, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], holes: [], groups: {}, miniIdx: 0, groupsDone: 0, minisDone: 0,
+    portal: null, daily: cfg, diff: dk, diffName: daily ? 'Daily' : D.name, clsName: C.name, shardMul: D.shards, dmgMul: D.dmg, spawnMul: D.spawn, hpMul: D.hp, extractAt: rush ? 1e9 : EXTRACT_AT, rush: rush ? { wave: 0, total: 8, gap: 4, T: 50, tick: 0 } : null, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], holes: [], groups: {}, miniIdx: 0, groupsDone: 0, minisDone: 0,
   };
   { const bp = ['bossFork', 'bossSent', 'bossCharge']; G.miniTypes = [bp.splice(Math.floor(R() * 3), 1)[0], bp.splice(Math.floor(R() * 2), 1)[0]]; }
+  if (rush){ G.nextShift = 1e9; say('BOSS RUSH - 8 waves. Clear a boss to get a chest and a breather.', '#f4f'); }
   if (!cfg && C.start){
     const sc = CARDS.find(c => c.id === C.start); sc.apply(p); G.taken[sc.id] = 1;
     say('Class: ' + C.name + ' - starts with ' + sc.name, '#4ff');
@@ -532,19 +536,20 @@ const TYPES = {
 
 function spawnEnemy(type, angle){
   const t = TYPES[type], p = G.p, ang = angle === undefined ? rnd(0, Math.PI * 2) : angle + rnd(-.25, .25), d = Math.max(VW, VH) * .6 + 40;
-  const scale = 1 + G.t / 55;
+  const T = G.rush ? G.rush.T : G.t;
+  const scale = 1 + T / 55;
   const weak = G.shift && G.shift.id === 'swarm' ? .6 : 1;
   const en = {
     type, x: p.x + Math.cos(ang) * d, y: p.y + Math.sin(ang) * d,
     r: t.r, hp: t.hp * scale * weak * G.hpMul, maxHp: t.hp * scale * weak * G.hpMul,
-    spd: t.spd * (1 + G.t / 400), dmg: t.dmg * (1 + G.t / 200) * G.dmgMul, flash: 0, wob: rnd(0, 6.28), flank: type === 'runner' || R() < .3, ai: t.ai || null, state: 'chase', st: 0, cd: rnd(.6, 2),
+    spd: t.spd * (1 + T / 400), dmg: t.dmg * (1 + T / 200) * G.dmgMul, flash: 0, wob: rnd(0, 6.28), flank: type === 'runner' || R() < .3, ai: t.ai || null, state: 'chase', st: 0, cd: rnd(.6, 2),
   };
   G.enemies.push(en); return en;
 }
 
 function spawnBoss(type, grp, mult){
   const t = TYPES[type], e = spawnEnemy(type);
-  e.hp = e.maxHp = t.hp * (1 + G.t / 120) * mult * G.hpMul;     // bosses scale gentler than regular enemies
+  e.hp = e.maxHp = t.hp * (1 + (G.rush ? G.rush.T : G.t) / 120) * mult * G.hpMul;     // bosses scale gentler than regular enemies
   e.isBoss = true; e.grp = grp; e.ai = t.ai || null; e.gen = 0; e.state = 'chase'; e.st = 2.5; e.cd = 1.5; e.flank = false;
   G.groups[grp] = { total: e.hp * (t.ai === 'fork' ? 2.44 : 1), name: t.name, x: e.x, y: e.y };
   return e;
@@ -640,6 +645,22 @@ function pickType(t){
   let x = R() * pool.reduce((a, b) => a + b[1], 0);
   for (const [k, w] of pool){ if ((x -= w) < 0) return k; }
   return 'glitch';
+}
+function rushLogic(dt){
+  const R_ = G.rush;
+  if (!G.groups.g && R_.wave < R_.total){
+    R_.gap -= dt;
+    if (R_.gap <= 0){
+      R_.T = 50 + R_.wave * 18;
+      const order = ['bossFork', 'bossSent', 'bossCharge', 'boss'], ty = order[R_.wave % 4];
+      const b = spawnBoss(ty, 'g', .8 + R_.wave * .3); G.boss = b;
+      say('WAVE ' + (R_.wave + 1) + '/' + R_.total + ' - ' + TYPES[ty].name + '!', '#f4f'); sfx('boss');
+    }
+  }
+  R_.tick -= dt;                                       // light trickle of minions so the arena never feels empty
+  if (R_.tick <= 0 && G.enemies.length < 30){
+    R_.tick = 1.6; const ty = pickType(R_.T); spawnEnemy(ty);
+  }
 }
 function spawnLogic(dt){
   G.spawnCd -= dt;
@@ -749,7 +770,7 @@ function update(dt){
   p.hp = Math.min(p.maxHp, p.hp + p.regen * dt);
   if (p.inv > 0) p.inv -= dt;
 
-  spawnLogic(dt);
+  if (G.rush) rushLogic(dt); else spawnLogic(dt);
 
   // auto-fire at nearest enemy
   p.cd -= dt;
@@ -973,7 +994,12 @@ function update(dt){
     const gr = G.groups[k];
     if (gr && !G.enemies.some(e => e.grp === k)){
       G.chests.push({ x: gr.x, y: gr.y }); G.shake = 14; sfx('win'); G.groups[k] = null; G.groupsDone++; if (k === 'm') G.minisDone++;
-      if (k === 'g'){ G.boss = null; say('GUARDIAN DOWN - the portal is clear!', '#4f8'); }
+      if (k === 'g' && G.rush){
+        G.boss = null; G.rush.wave++; G.rush.gap = 4.5; p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .3); G.shards += 12 * G.rush.wave;
+        if (G.rush.wave >= G.rush.total){ endRun(true); return; }
+        say('WAVE CLEARED! +30% HP. Next boss in a moment...', '#4f8');
+      }
+      else if (k === 'g'){ G.boss = null; say('GUARDIAN DOWN - the portal is clear!', '#4f8'); }
       else say(gr.name + ' DESTROYED - bonus chest!', '#fc4');
     }
   }
@@ -1028,7 +1054,8 @@ function endRun(extracted){
   const banked = Math.floor((extracted ? G.shards : Math.floor(G.shards / 2)) * G.shardMul);
   sfx(extracted ? 'win' : 'hurt');
   let bonus = 0, dtxt = '';
-  if (extracted){ unlock('extract'); if (G.diff === 'nightmare') unlock('nightmare'); if (G.daily) unlock('daily'); }
+  if (extracted && G.rush) unlock('rush');
+  if (extracted && !G.rush){ unlock('extract'); if (G.diff === 'nightmare') unlock('nightmare'); if (G.daily) unlock('daily'); }
   if (banked >= 200) unlock('loot200');
   if (G.daily){
     const k = G.daily.key, d = save.daily = (save.daily && save.daily.date === k) ? save.daily : Object.assign({}, save.daily, { date: k, best: 0, won: false });
@@ -1052,10 +1079,16 @@ function endRun(extracted){
   save.shards += banked + bonus;
   if (extracted) save.best = Math.max(save.best, banked);
   persist();
-  $('endTitle').textContent = extracted ? 'EXTRACTED!' : 'REALITY COLLAPSED';
+  let rtxt = '';
+  if (G.rush){
+    const rs = G.rush.wave * 100 + G.kills + (extracted ? 500 : 0) + banked, nb = rs > (save.rushBest || 0);
+    save.rushBest = Math.max(save.rushBest || 0, rs); persist();
+    rtxt = `<br><b style="color:#f4f">RUSH SCORE ${rs}</b> ${nb ? '(new best!)' : '(best ' + save.rushBest + ')'} &middot; waves cleared ${G.rush.wave}/${G.rush.total}`;
+  }
+  $('endTitle').textContent = extracted ? (G.rush ? 'RUSH COMPLETE!' : 'EXTRACTED!') : 'REALITY COLLAPSED';
   $('endTitle').style.color = extracted ? '#4f8' : '#f55';
   $('endText').innerHTML = `Time ${fmt(G.t)} &middot; Level ${G.p.lvl} &middot; Kills ${G.kills}<br>` +
-    `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}` + (G.shardMul !== 1 ? ` &middot; ${G.diffName} bonus x${G.shardMul}` : '') + dtxt + (G.achNew ? '<br><b style="color:#fc4">Achievements unlocked: ' + G.achNew.map(a => a.name + ' (+' + a.reward + ')').join(', ') + '</b>' : '');
+    `Shards looted: ${G.shards} &rarr; banked <b>${banked}</b> ${extracted ? '(100%)' : '(50% - die with loot, lose half!)'}` + (G.shardMul !== 1 ? ` &middot; ${G.diffName} bonus x${G.shardMul}` : '') + dtxt + rtxt + (G.achNew ? '<br><b style="color:#fc4">Achievements unlocked: ' + G.achNew.map(a => a.name + ' (+' + a.reward + ')').join(', ') + '</b>' : '');
   showHud(false); $('end').classList.add('show');
 }
 const hb = $('hb');
@@ -1135,6 +1168,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) doPau
 addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; if (e.key === 'Escape' || e.key.toLowerCase() === 'p'){ G && G.manual ? doResume() : doPause(); } });
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof location !== 'undefined' && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
 $('again').onclick = () => { $('end').classList.remove('show'); showHud(false); G = null; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); renderMenu(); $('menu').classList.add('show'); };
+$('rush').onclick = () => { $('menu').classList.remove('show'); showHud(true); newGame(false, true); musicStart(); last = performance.now(); tip('rush', 'Boss Rush: 8 boss waves back to back, each tougher. Every cleared wave drops a chest (free card) and heals 30%.'); };
 $('play').onclick = () => { $('menu').classList.remove('show'); showHud(true); newGame(false); musicStart(); last = performance.now(); };
 
 const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
@@ -1317,8 +1351,9 @@ function drawHud(){
   ctx.textAlign = 'left'; ctx.fillStyle = '#667'; ctx.font = '11px system-ui'; ctx.fillText(G.clsName + '  |  ' + G.diffName + '  |  M = mute', 16, H - 12);
   // timer
   ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui'; ctx.fillStyle = '#fff';
-  ctx.fillText(G.portal ? (G.boss ? 'KILL THE ' + (G.groups.g ? G.groups.g.name : 'GUARDIAN') : 'EXTRACT NOW') : fmt(G.t), W / 2, 32);
-  if (!G.portal){ ctx.font = '12px system-ui'; ctx.fillStyle = '#9a9ad0'; ctx.fillText('portal opens at ' + fmt(G.extractAt), W / 2, 48); }
+  if (G.rush){ ctx.fillText('BOSS RUSH  wave ' + Math.min(G.rush.total, G.rush.wave + (G.groups.g ? 1 : 0)) + '/' + G.rush.total, W / 2, 32); ctx.font = '12px system-ui'; ctx.fillStyle = '#9a9ad0'; ctx.fillText(fmt(G.t), W / 2, 48); }
+  else ctx.fillText(G.portal ? (G.boss ? 'KILL THE ' + (G.groups.g ? G.groups.g.name : 'GUARDIAN') : 'EXTRACT NOW') : fmt(G.t), W / 2, 32);
+  if (!G.portal && !G.rush){ ctx.font = '12px system-ui'; ctx.fillStyle = '#9a9ad0'; ctx.fillText('portal opens at ' + fmt(G.extractAt), W / 2, 48); }
   // arrow to portal
   if (G.portal && dist(G.portal, p) > 120){
     const a = Math.atan2(G.portal.y - p.y, G.portal.x - p.x), ax = W / 2 + Math.cos(a) * 90 * Z, ay = H / 2 + Math.sin(a) * 90 * Z;
