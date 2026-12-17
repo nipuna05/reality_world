@@ -123,7 +123,8 @@ The daily challenge always uses the Drifter, so it never offers these.
 
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
-- Balance tuning from playtests, boss rush mode, class-specific cards
+- Balance tuning from playtests (bosses, Boss Rush waves, classes, difficulty)
+- Local 2-player co-op on one screen (smaller step than online co-op)
 
 ## Sources
 - [From Tarkov to Arc Raiders: extraction shooters](https://www.thestar.com.my/tech/tech-news/2026/04/06/from-tarkov-to-arc-raiders-the-evolving-landscape-of-extraction-shooters)
