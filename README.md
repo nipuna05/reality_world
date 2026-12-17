@@ -109,6 +109,18 @@ Pick a character in the menu (normal runs only; the daily challenge always uses 
 ## v15: Boss Rush
 A separate menu mode (purple **BOSS RUSH** button). 8 boss waves back to back (Fork Bomb, Null Sentinel, Segfault, Portal Guardian, then again, tougher each time) with a light trickle of minions. Each cleared wave drops a chest (free card pick), heals 30% and banks bonus shards. Clearing all 8 counts as extracting (100% banked) and unlocks the *Rush hour* achievement. Own best score is saved locally (waves x100 + kills + 500 for a full clear + banked shards). Your class, difficulty and permanent upgrades all apply.
 
+## v16: Class-exclusive cards
+Each class (not the Drifter) now has 2 exclusive level-up cards (marked `<CLASS> EXCLUSIVE`, offered 3x as often) and a capstone synergy when you own both:
+
+| Class | Cards | Capstone synergy |
+|---|---|---|
+| Bulwark | Reinforced Plating, Reactive Armor | FORTRESS (+1 Firewall charge, +20% HP) |
+| Sniper | Armor Piercer, Steady Scope | DEADEYE (+30% damage, +1 pierce) |
+| Trapper | Cluster Charges, Scavenger | DEMOLITION (mines +40% damage, +20% blast) |
+| Hacker | Overclocked Core, Data Siphon | ROOT ACCESS (lightning +3 jumps, +30% damage) |
+
+The daily challenge always uses the Drifter, so it never offers these.
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
 - Balance tuning from playtests, boss rush mode, class-specific cards

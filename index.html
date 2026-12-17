@@ -83,7 +83,7 @@
   <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
   <button id="rush" style="font-size:16px;padding:12px 22px;border-color:#f4f">BOSS RUSH</button><div class="sub" id="rushInfo" style="font-size:12px;margin:2px 0 6px"></div>
   <div><button id="optMusic">Music: On</button><button id="achBtn">Achievements</button><button id="howBtn">How to Play</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
-  <div class="keys" style="opacity:.35;margin-top:6px">build v15 &middot; boss rush</div>
+  <div class="keys" style="opacity:.35;margin-top:6px">build v16 &middot; boss rush + class cards</div>
   <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
@@ -360,6 +360,15 @@ const CARDS = [
   { id: 'glass',  name: 'Glass Cannon',   desc: '+60% damage, -30% max HP',       rar: 'glitch', max: 1, apply: p => { p.dmg *= 1.6; p.maxHp *= .7; p.hp = Math.min(p.hp, p.maxHp); } },
   { id: 'rift',   name: 'Rift Hunger',    desc: '+50% XP, but enemies +15% faster',rar:'glitch', max: 1, apply: p => { p.xpMul *= 1.5; G.enemySpd *= 1.15; } },
   { id: 'greed',  name: 'Greedy Daemon',  desc: 'Double shard drops, +25% damage taken', rar: 'glitch', max: 1, apply: p => { p.luck *= 2; p.taken *= 1.25; } },
+  // class-exclusive cards (only offered to that class; offered more often than normal cards)
+  { id: 'plate',  cls: 'bulwark', name: 'Reinforced Plating', desc: '+30 max HP and +1 Firewall charge',          rar: 'rare', max: 3, apply: p => { p.maxHp += 30; p.hp = Math.min(p.maxHp, p.hp + 30); p.shieldBonus++; } },
+  { id: 'react',  cls: 'bulwark', name: 'Reactive Armor',     desc: 'Firewall recharges 35% faster, +10% damage', rar: 'rare', max: 3, apply: p => { p.shieldRate *= 1.35; p.dmg *= 1.1; } },
+  { id: 'apr',    cls: 'sniper',  name: 'Armor Piercer',      desc: 'Shots pierce +2 enemies, +10% damage',       rar: 'rare', max: 3, apply: p => { p.pierce += 2; p.dmg *= 1.1; } },
+  { id: 'scope',  cls: 'sniper',  name: 'Steady Scope',       desc: '+25% damage and +25% Prism Beam damage',     rar: 'rare', max: 3, apply: p => { p.dmg *= 1.25; p.beamDmg *= 1.25; } },
+  { id: 'cluster',cls: 'trapper', name: 'Cluster Charges',    desc: 'Mines +25% blast radius and +25% damage',    rar: 'rare', max: 3, apply: p => { p.mineRad *= 1.25; p.mineDmg *= 1.25; } },
+  { id: 'scav',   cls: 'trapper', name: 'Scavenger',          desc: '+25% pickup range, +15% shard drops',        rar: 'rare', max: 3, apply: p => { p.mag *= 1.25; p.luck *= 1.15; } },
+  { id: 'core',   cls: 'hacker',  name: 'Overclocked Core',   desc: 'Lightning +2 jumps and +20% damage',         rar: 'rare', max: 3, apply: p => { p.chainJ += 2; p.chainDmg *= 1.2; } },
+  { id: 'siphon', cls: 'hacker',  name: 'Data Siphon',        desc: '+20% XP gain, +10% fire rate',               rar: 'rare', max: 3, apply: p => { p.xpMul *= 1.2; p.rate *= 1.1; } },
 ];
 
 // ---------- Synergies (owning both cards triggers a bonus) ----------
@@ -382,6 +391,10 @@ const SYN = [
   { id: 'singul', needs: ['hole', 'mine'],    name: 'SINGULARITY',      desc: 'Black holes last 2s longer, mines +30% blast', apply: p => { p.wellDur += 2; p.mineRad *= 1.3; } },
   { id: 'bulw',   needs: ['shield', 'regen'], name: 'BULWARK',          desc: '+1 shield charge, recharge 40% faster', apply: p => { p.shieldBonus++; p.shieldRate *= 1.4; } },
   { id: 'aegis',  needs: ['shield', 'orbit'], name: 'AEGIS BLADES',     desc: '+1 blade, shield recharge 30% faster',  apply: p => { p.orbit++; p.shieldRate *= 1.3; } },
+  { id: 'fort',   needs: ['plate', 'react'],  name: 'FORTRESS',         desc: '+1 Firewall charge, +20% max HP',  apply: p => { p.shieldBonus++; p.maxHp *= 1.2; p.hp = p.maxHp; } },
+  { id: 'dead',   needs: ['apr', 'scope'],    name: 'DEADEYE',          desc: '+30% damage, +1 pierce',           apply: p => { p.dmg *= 1.3; p.pierce++; } },
+  { id: 'demo',   needs: ['cluster', 'scav'], name: 'DEMOLITION',       desc: 'Mines +40% damage and +20% blast', apply: p => { p.mineDmg *= 1.4; p.mineRad *= 1.2; } },
+  { id: 'root',   needs: ['core', 'siphon'],  name: 'ROOT ACCESS',      desc: 'Lightning +3 jumps, +30% damage',  apply: p => { p.chainJ += 3; p.chainDmg *= 1.3; } },
   { id: 'vac',    needs: ['mag', 'luck'],     name: 'VACUUM',           desc: '+60% pickup range',               apply: p => { p.mag *= 1.6; } },
 ];
 function checkSynergies(){
@@ -502,7 +515,7 @@ function newGame(daily, rush){
     p, t: 0, enemies: [], shots: [], gems: [], loot: [], chests: [], fx: [], texts: [],
     spawnCd: 0, shards: 0, kills: 0, taken: {}, paused: false, over: false,
     enemySpd: D.spd, shift: null, shiftT: 0, nextShift: 45, banner: null, bannerT: 0,
-    portal: null, daily: cfg, diff: dk, diffName: daily ? 'Daily' : D.name, clsName: C.name, shardMul: D.shards, dmgMul: D.dmg, spawnMul: D.spawn, hpMul: D.hp, extractAt: rush ? 1e9 : EXTRACT_AT, rush: rush ? { wave: 0, total: 8, gap: 4, T: 50, tick: 0 } : null, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], holes: [], groups: {}, miniIdx: 0, groupsDone: 0, minisDone: 0,
+    portal: null, daily: cfg, diff: dk, diffName: daily ? 'Daily' : D.name, clsName: C.name, clsId: ck, shardMul: D.shards, dmgMul: D.dmg, spawnMul: D.spawn, hpMul: D.hp, extractAt: rush ? 1e9 : EXTRACT_AT, rush: rush ? { wave: 0, total: 8, gap: 4, T: 50, tick: 0 } : null, hold: 0, eliteT: 60, packT: 12, ringT: 40, shake: 0, syn: {}, missiles: [], mines: [], combo: 0, comboT: 0, boss: null, eb: [], holes: [], groups: {}, miniIdx: 0, groupsDone: 0, minisDone: 0,
   };
   { const bp = ['bossFork', 'bossSent', 'bossCharge']; G.miniTypes = [bp.splice(Math.floor(R() * 3), 1)[0], bp.splice(Math.floor(R() * 2), 1)[0]]; }
   if (rush){ G.nextShift = 1e9; say('BOSS RUSH - 8 waves. Clear a boss to get a chest and a breather.', '#f4f'); }
@@ -1028,7 +1041,8 @@ function levelUp(free){
   if (p.failsafe) p.hp = p.maxHp;
   sfx('lvl');
   if (!free){ p.xp -= p.next; p.lvl++; p.next = Math.round(p.next * 1.35 + 3); }
-  const pool = CARDS.filter(c => (G.taken[c.id] || 0) < c.max);
+  const pool = CARDS.filter(c => (G.taken[c.id] || 0) < c.max && (!c.cls || c.cls === G.clsId));
+  for (const c of pool.slice()) if (c.cls) pool.push(c, c);   // exclusives show up 3x as often
   const choices = [];
   while (choices.length < 3 && pool.length){
     // weight: commons likely, glitch cards rare
@@ -1041,7 +1055,7 @@ function levelUp(free){
   choices.forEach(c => {
     const b = document.createElement('button');
     b.className = 'card ' + (c.rar === 'common' ? '' : c.rar);
-    b.innerHTML = `<b>${c.name}</b><small>${c.desc}</small><br><small>${c.rar.toUpperCase()} - Lv ${(G.taken[c.id] || 0) + 1}/${c.max}</small>${completesSyn(c) ? '<br><b style="color:#fc4">SYNERGY: ' + completesSyn(c).name + '</b>' : ''}`;
+    b.innerHTML = `<b>${c.name}</b><small>${c.desc}</small><br><small>${c.rar.toUpperCase()} - Lv ${(G.taken[c.id] || 0) + 1}/${c.max}</small>${c.cls ? '<br><b style="color:#4ff">' + CLASSES[c.cls].name.toUpperCase() + ' EXCLUSIVE</b>' : ''}${completesSyn(c) ? '<br><b style="color:#fc4">SYNERGY: ' + completesSyn(c).name + '</b>' : ''}`;
     b.onclick = () => { G.taken[c.id] = (G.taken[c.id] || 0) + 1; c.apply(p); checkSynergies(); G.paused = false; $('levelup').classList.remove('show'); last = performance.now(); };
     box.appendChild(b);
   });
