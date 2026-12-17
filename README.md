@@ -121,9 +121,13 @@ Each class (not the Drifter) now has 2 exclusive level-up cards (marked `<CLASS>
 
 The daily challenge always uses the Drifter, so it never offers these.
 
+## v19: Relics + Endless mode
+- **Relics:** after every boss (mini-boss, guardian, Boss Rush wave, Endless boss) you pick 1 of 3 relics. Each is a run-long perk with a built-in trade-off, e.g. *Glass Core* (+40% damage, -25% max HP) or *Time Dilation* (enemies 15% slower, 20% more of them). 12 relics; owned relics are listed bottom-left in the HUD.
+- **Endless mode:** orange **ENDLESS** button. No portal; a boss arrives every 80 seconds (stronger each time) and enemies keep scaling. Score = seconds x3 + kills x2 + bosses x150, own best saved locally. New achievement *No end in sight* (survive 8:00).
+
 ## Ideas for next iterations
 - Co-op (a trending survivors-like sub-trend)
-- Balance tuning from playtests (bosses, Boss Rush waves, classes, difficulty)
+- Balance tuning from playtests (bosses, Boss Rush waves, classes, difficulty, relics)
 - Local 2-player co-op on one screen (smaller step than online co-op)
 
 ## Sources
