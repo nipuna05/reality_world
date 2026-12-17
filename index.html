@@ -59,6 +59,19 @@
   .lbrow span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .keys{opacity:.55;font-size:13px;margin-top:14px}
   .ov{overflow-x:hidden}
+  /* play buttons stay pinned to the bottom of the menu so they are always reachable, at any window size */
+  #playBar{position:sticky;bottom:0;align-self:stretch;z-index:5;padding:10px 0 8px;margin-top:8px;background:linear-gradient(to top,rgba(5,5,12,.98) 78%,rgba(5,5,12,0))}
+  /* short windows (small laptops, zoomed browsers, landscape phones): tighten the menu */
+  @media (max-height:900px){
+    #menu h1{font-size:32px;margin-bottom:2px}
+    #menu p.sub{display:none}
+    #menu .card{min-height:0;padding:9px 12px}
+    #menu .card b{font-size:15px;margin-bottom:3px}
+    #menu .dbox{margin:6px 0;padding:8px 12px;line-height:1.4}
+    #menu .shop{gap:8px}
+    #menu button{padding:6px 12px}
+  }
+  @media (max-height:640px){ #menu .keys{display:none} #menu .dbox small{font-size:11px} }
   @media (max-width:600px){ .shop{grid-template-columns:1fr} .shop .card{width:100%;box-sizing:border-box} }
 </style>
 </head>
@@ -80,10 +93,10 @@
   <div class="sub" style="margin:0 0 2px"><b>DIFFICULTY</b></div>
   <div id="diffRow"></div>
   <div id="diffDesc" class="sub" style="margin:2px 0 10px;font-size:13px"></div>
-  <button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
-  <button id="rush" style="font-size:16px;padding:12px 22px;border-color:#f4f">BOSS RUSH</button><div class="sub" id="rushInfo" style="font-size:12px;margin:2px 0 6px"></div>
+  <div id="playBar"><button id="play" style="font-size:20px;padding:12px 36px">ENTER THE WORLD</button>
+  <button id="rush" style="font-size:16px;padding:12px 22px;border-color:#f4f">BOSS RUSH</button><div class="sub" id="rushInfo" style="font-size:12px;margin:2px 0 0"></div></div>
   <div><button id="optMusic">Music: On</button><button id="achBtn">Achievements</button><button id="howBtn">How to Play</button><button id="optGfx">Graphics: High</button><button id="fs">Fullscreen</button></div>
-  <div class="keys" style="opacity:.35;margin-top:6px">build v17 &middot; boss rush + class cards + menu scroll fix</div>
+  <div class="keys" style="opacity:.35;margin-top:6px">build v18 &middot; responsive menu</div>
   <div class="keys">Touch: drag anywhere to move (floating joystick) &nbsp;|&nbsp; Move: WASD / arrows / touch-drag &nbsp;|&nbsp; Weapons fire automatically &nbsp;|&nbsp; Kill chains build a loot combo &nbsp;|&nbsp; Pair cards for synergies &nbsp;|&nbsp; M = mute &nbsp;|&nbsp; Beat the guardian, extract at the portal after 4:00 for 100% loot (death keeps 50%)</div>
 </div>
 
